@@ -2,6 +2,23 @@
 
 All notable changes to Nik's Settings Locks are documented in this file.
 
+## [14.7.0] — 2026-11-28
+### Added
+- **API for other modules** — Other modules can read and change locks through `game.modules.get("niks-settings-locks").api`. See the README.
+- **Orphaned locks of turned-off modules** — The Lock Manager now marks orphaned locks whose module is only turned off; they work again once you turn the module back on. "Remove All Orphaned" now asks first.
+
+### Fixed
+- **Prompt when nothing changed** — Saving Configure Settings no longer asks whether to send a suggested value to players when you didn't change that setting. Before, it asked on every save whenever your own value differed from the suggested one, and pressing Enter replaced the suggested value with yours.
+- **Suggested values added again** — A suggested value that was removed and later added again now reaches players who got the earlier one. The same goes for imports, Clear All and removing orphaned locks.
+- **Late settings** — Locks now also protect settings that a module registers late during loading.
+- **Lock Manager** — Settings that store structured data showed "[object Object]". They're now edited as JSON.
+- **Locked fields and the keyboard** — Locked settings and controls can no longer be reached with Tab, and Foundry's "Reset Defaults" button no longer resets locked settings.
+
+### Changed
+- **Fewer notifications** — Players only get a notification when a lock actually changed one of their settings or controls, not on every lock change. The person who changed a lock no longer gets one either.
+- **Lock Manager updates in place** — When locks change, only the affected rows update, so the list keeps its scroll position and what you're typing in other rows.
+- **Live updates** — Locks now reach everyone whenever they change, also when another module or a macro changes them.
+
 ## [14.6.0] — 2026-11-22
 ### Added
 - **French translation**: The module is now available in French, reviewed by Kameleau. Thank you!

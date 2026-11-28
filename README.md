@@ -23,13 +23,14 @@ Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
 - **Conflict Guard** 🛡️ — Detects when Carolingian UI's generic settings lock is turned on and shows GMs a banner with a one-click button to turn it off. While the banner is shown, Carolingian's duplicate lock icons are hidden for the GM (players still see them, since Carolingian keeps enforcing its locks until it's turned off).
 - **Settings Support** — Lock any client/user scoped setting from any module, system, or core — including settings managed through sub-menus (e.g. core interface settings, AV configuration).
 - **Controls Support** — Lock keybinding (control) configurations, ensuring consistent hotkeys across all clients.
-- **Inline Lock Icons** — Lock icons appear next to every lockable item in both the Configure Settings and Configure Controls windows.
-- **Lock Manager** — A dedicated management window with a filterable table of all lockable settings and controls, type-appropriate value editors, keybinding display, type filter buttons (All / Settings / Controls), and quick toggles to filter for locked or hidden settings.
-- **Update Prompt** — When the GM changes items that have a suggested value or are locked for everyone, a prompt shows the old and new values and lets them choose which ones to update for players. For items locked for everyone, declined changes are undone.
+- **Inline Lock Icons** — Lock icons appear next to every lockable item in both the Configure Settings and Configure Controls windows. Locked fields can't be changed with the mouse or the keyboard, and Foundry's **Reset Defaults** button leaves them alone.
+- **Lock Manager** — A dedicated management window with a filterable table of all lockable settings and controls, type-appropriate value editors, keybinding display, type filter buttons (All / Settings / Controls), and quick toggles to filter for locked or hidden settings. Settings that store structured data are edited as JSON. When locks change, only the affected rows update, so your scroll position and other edits are kept.
+- **Update Prompt** — When the GM changes items that have a suggested value or are locked for everyone, a prompt shows the old and new values and lets them choose which ones to update for players. For items locked for everyone, declined changes are undone. Saving Configure Settings without changing a locked item doesn't ask.
 - **Re-send Suggested Values** — Send all suggested values to players again, even to players who changed them. Connected players get them right away, others on their next login.
 - **Export / Import** — Save and restore lock configurations as JSON files, including setting and keybinding locks.
 - **Clear All Locks** — Remove all locks at once from both the Settings Config and the Lock Manager.
-- **Live Enforcement** — When the GM or another lock manager changes a lock, all connected clients are updated immediately via socket. After installing or updating the module, restart the world once so Foundry enables the module's socket.
+- **Orphaned Locks** — The Lock Manager lists locks whose setting or control isn't registered right now and marks those whose module is only turned off (they work again once it's turned back on). Removing all of them asks first.
+- **Live Enforcement** — Whenever the locks change, all connected clients apply them right away, whoever made the change (the GM, another lock manager, or another module). Players only get a notification when a lock actually changed one of their settings or controls. Locked settings stay protected even when a module registers them late.
 - **Console Log** — Every client writes lock changes to the browser console (F12): which locks were added, removed or changed, from what to what, and by whom. On load, it lists the locks that changed since that browser last connected. When locks change a client's own settings or controls, the console lists each one with its old and new value, and still shows that list after a reload the locks forced.
 
 ## Lock Behavior
@@ -73,7 +74,20 @@ Players see the icon only on items that have a suggested value or are locked; ho
 4. Use the toolbar buttons to export, import, re-send suggested values, or clear all locks
 
 ### Re-sending Suggested Values
-A suggested value is applied to each player only once, so players can change it afterwards. Clicking **Re-send Suggested Values** sends all suggested values again: connected players get them right away, others on their next login.
+A suggested value is applied to each player only once, so players can change it afterwards. Clicking **Re-send Suggested Values** sends all suggested values again: connected players get them right away, others on their next login. Removing a suggested value and adding it again also sends it again.
+
+## API for other modules
+
+Other modules can read and change locks through `game.modules.get("niks-settings-locks").api` instead of reading or writing the lock map themselves:
+
+| Member | Description |
+|---|---|
+| `LOCK_TYPES` | `["soft", "hard", "player"]` (Suggested value, Locked for everyone, Locked for players) |
+| `KB_PREFIX` | `"kb:"`, the prefix of keybinding lock keys (`"kb:namespace.action"`); settings use `"namespace.key"` |
+| `canManageLocks()` / `canUserManageLocks(user)` | Whether the current / a given user may manage locks |
+| `getLock(lockKey)` / `getLockMap()` | `{type, value, rev}` of one lock (or `null`), or all locks |
+| `changeLockType(lockKey, type)` | Lock with `"soft"`, `"hard"` or `"player"`, or unlock with `null`. Uses the current value when locking an unlocked item. Works for lock managers who can't save world settings (Trusted Players) too, through a logged-in GM. Resolves to whether the lock changed. |
+| `LOCKS_CHANGED_HOOK` | Hook fired on every client after the locks changed and were applied: `(changedKeys, lockKeys)`, the keys whose values changed on this client and the keys whose locks changed |
 
 ## Dependencies
 

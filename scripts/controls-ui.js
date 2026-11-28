@@ -48,7 +48,7 @@ function _onRenderControls(app, html) {
     }
 
     // Lock picker for every lock icon in this window (bound once per window)
-    if (isManager) bindLockPicker(html, (icon, type) => _onPickLock(app, icon, type));
+    if (isManager) bindLockPicker(html, (icon, type) => _onPickLock(icon, type));
 }
 
 /**
@@ -68,9 +68,10 @@ function _processFormGroup(group, lockKey, map, isManager) {
  * Disable or re-enable a keybinding form-group according to its lock.
  */
 function _applyGroupLockState(group, lock, isManager) {
-    const isHard = lock?.type === "hard";
-    const isPlayerLocked = !isManager && lock?.type === "player";
-    group.classList.toggle("nsl-hard-locked", isHard || isPlayerLocked);
+    const locked = lock?.type === "hard" || (!isManager && lock?.type === "player");
+    group.classList.toggle("nsl-hard-locked", locked);
+    // The overlay only blocks the mouse; inert keeps the keyboard out of the binding buttons too
+    for (const fields of group.querySelectorAll(".form-fields")) fields.inert = locked;
 }
 
 // ---------------------------------------------------------------------------
@@ -96,14 +97,11 @@ function _injectLockIcon(group, lockKey, lock, isManager) {
 
 /**
  * Apply the lock type the GM picked for a keybinding.
+ * The window is re-rendered once the locks are applied, which also shows bindings the lock changed.
  */
-async function _onPickLock(app, icon, type) {
+async function _onPickLock(icon, type) {
     const lockKey = icon.dataset.lockKey;
-    const { changed, localValueChanged } = await changeLockType(lockKey, type);
-    if (!changed) return;
-
-    // The GM's own bindings changed (switched to "Locked for everyone"): show them
-    if (localValueChanged) return app.render();
+    if (!await changeLockType(lockKey, type)) return;
 
     const lock = getLockMap()[lockKey] ?? null;
     updateLockIcon(icon, lock, true);

@@ -6,12 +6,11 @@
  */
 
 import {
-    MODULE_ID, SOCKET_CHANNEL,
+    MODULE_ID,
     getLockMap, setLockMap,
     exportLocks, importLocks, reenforceSoftLocks,
     canManageLocks, LOCKS_CHANGED_HOOK
 } from "./lock-store.js";
-import { refreshHardLockSet, applyLocks } from "./enforcer.js";
 import { renderConflictBanner, shouldShowConflictBanner } from "./conflict-guard.js";
 import { createLockIcon, updateLockIcon, bindLockPicker, changeLockType } from "./lock-picker.js";
 
@@ -82,11 +81,14 @@ function _onRenderSettingsConfig(app, html) {
         _processFormGroup(group, name, map, isManager);
     }
 
+    // "Reset Defaults" resets every input in the form, locked ones included: put those back
+    _guardResetDefaults(html);
+
     if (isManager) {
         // Lock picker for every lock icon in this window (bound once per window)
         bindLockPicker(html, (icon, type) => _onPickLock(icon, type));
         // Add export/import buttons to our module's settings section
-        _injectModuleButtons(app, html);
+        _injectModuleButtons(html);
     }
 }
 
@@ -100,19 +102,21 @@ function _processFormGroup(group, settingKey, map, isManager) {
 }
 
 /**
+ * Whether a lock blocks this user's input: "hard" for all users, "player" for non-managers only
+ * (managers keep the input enabled for their personal value).
+ * @param {object|null} lock
+ * @param {boolean} isManager
+ */
+function _isInputLocked(lock, isManager) {
+    return lock?.type === "hard" || (!isManager && lock?.type === "player");
+}
+
+/**
  * Disable or re-enable a form-group's inputs according to its lock.
  */
 function _applyGroupLockState(group, lock, isManager) {
-    // Disable inputs:
-    // - "hard": disabled for ALL users
-    // - "player": disabled for non-managers only (managers keep input enabled for personal value)
-    const isHard = lock?.type === "hard";
-    const isPlayerLocked = !isManager && lock?.type === "player";
-    if (isHard || isPlayerLocked) {
-        _disableSettingInputs(group);
-    } else {
-        _enableSettingInputs(group);
-    }
+    if (_isInputLocked(lock, isManager)) _disableSettingInputs(group);
+    else _enableSettingInputs(group);
 }
 
 // ---------------------------------------------------------------------------
@@ -142,15 +146,13 @@ function _injectLockIcon(group, settingKey, lock, isManager) {
  */
 async function _onPickLock(icon, type) {
     const settingKey = icon.dataset.lockKey;
-    const group = icon.closest(".form-group");
-    const { changed, localValueChanged } = await changeLockType(settingKey, type);
-    if (!changed) return;
+    if (!await changeLockType(settingKey, type)) return;
 
+    // The input shows a changed value once the locks are applied (see _refreshOpenSettingsConfigs)
     const lock = getLockMap()[settingKey] ?? null;
     updateLockIcon(icon, lock, true);
-    if (!group) return;
-    _applyGroupLockState(group, lock, true);
-    if (localValueChanged) _syncInputValue(group, settingKey);
+    const group = icon.closest(".form-group");
+    if (group) _applyGroupLockState(group, lock, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +161,7 @@ async function _onPickLock(icon, type) {
 
 /**
  * Update lock icons, input disabling and enforced values in every open SettingsConfig
- * without re-rendering it, so unsaved edits to other settings are kept.
+ * without re-rendering it, so unsaved edits to other settings are kept. LOCKS_CHANGED_HOOK handler.
  * @param {Set<string>} [changedKeys]  Lock keys whose values were changed on this client
  */
 function _refreshOpenSettingsConfigs(changedKeys = new Set()) {
@@ -198,11 +200,38 @@ function _syncInputValue(group, settingKey) {
     else input.value = value ?? "";
 }
 
+/**
+ * Put locked inputs back after Foundry's "Reset Defaults" button, which resets every input in the form.
+ * Without this, saving afterwards tries to change the locked settings (blocked with a warning for players,
+ * an update prompt for the GM).
+ * @param {HTMLElement} html
+ */
+function _guardResetDefaults(html) {
+    const button = html.querySelector('[data-action="resetDefaults"]');
+    if (!button || button.dataset.nslGuarded) return;
+    button.dataset.nslGuarded = "true";
+    // This listener runs before Foundry's action handler (which resets the inputs synchronously); restore after it
+    button.addEventListener("click", () => setTimeout(() => _restoreLockedInputs(html), 0));
+}
+
+/**
+ * Show the current (locked) value again in every locked input of a SettingsConfig window.
+ * @param {HTMLElement} html
+ */
+function _restoreLockedInputs(html) {
+    for (const group of html.querySelectorAll(".form-group.nsl-hard-locked")) {
+        const settingKey = group.querySelector(".nsl-lock-icon[data-lock-key]")?.dataset.lockKey;
+        if (!settingKey) continue;
+        _syncInputValue(group, settingKey);
+        group.querySelector(`[name="${CSS.escape(settingKey)}"]`)?.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+}
+
 // ---------------------------------------------------------------------------
 //  Input Disabling (hard locks — all users)
-//  Uses CSS-only approach: a class on the form-group triggers a ::after
-//  overlay that blocks all interaction. No individual input properties are
-//  modified, so SettingsConfig form submission is never disrupted.
+//  A class on the form-group triggers a ::after overlay that blocks the mouse, and the
+//  form fields are made inert so the keyboard can't reach them either. Inputs are not
+//  disabled, so they're still part of the submitted form data.
 // ---------------------------------------------------------------------------
 
 /**
@@ -210,6 +239,7 @@ function _syncInputValue(group, settingKey) {
  */
 function _disableSettingInputs(group) {
     group.classList.add("nsl-hard-locked");
+    for (const fields of group.querySelectorAll(".form-fields")) fields.inert = true;
 }
 
 /**
@@ -217,6 +247,7 @@ function _disableSettingInputs(group) {
  */
 function _enableSettingInputs(group) {
     group.classList.remove("nsl-hard-locked");
+    for (const fields of group.querySelectorAll(".form-fields")) fields.inert = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,7 +258,7 @@ function _enableSettingInputs(group) {
  * Inject Export/Import buttons into our module's own settings section,
  * right after the Lock Manager menu button.
  */
-function _injectModuleButtons(app, html) {
+function _injectModuleButtons(html) {
     // Don't double-inject
     if (html.querySelector(".nsl-module-buttons")) return;
 
@@ -259,10 +290,10 @@ function _injectModuleButtons(app, html) {
     importBtn.type = "button";
     importBtn.classList.add("nsl-btn", "nsl-import-btn");
     importBtn.innerHTML = `<i class="fa-solid fa-file-import"></i> ${game.i18n.localize("NSL.Manager.ImportButton")}`;
-    importBtn.addEventListener("click", async (e) => {
+    // Imports, clearing and re-sending save the lock map; every client then applies it and updates this window in place
+    importBtn.addEventListener("click", (e) => {
         e.preventDefault();
-        if (await importLocks()) await applyLocks();
-        app.render();
+        importLocks();
     });
 
     const clearBtn = document.createElement("button");
@@ -278,9 +309,6 @@ function _injectModuleButtons(app, html) {
         });
         if (!confirmed) return;
         await setLockMap({});
-        refreshHardLockSet();
-        game.socket.emit(SOCKET_CHANNEL, { action: "apply-locks" });
-        app.render();
     });
 
     const reenforceBtn = document.createElement("button");
@@ -291,7 +319,6 @@ function _injectModuleButtons(app, html) {
         e.preventDefault();
         const count = await reenforceSoftLocks();
         if (count > 0) {
-            game.socket.emit(SOCKET_CHANNEL, { action: "apply-locks" });
             const reenforceKey = count === 1 ? "NSL.Notifications.SoftLocksReenforcedOne" : "NSL.Notifications.SoftLocksReenforcedMany";
             ui.notifications.info(game.i18n.format(reenforceKey, { count }));
         } else {

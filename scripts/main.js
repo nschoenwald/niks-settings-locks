@@ -1,18 +1,19 @@
 /**
  * Nik's Settings Locks — Main Entry Point
  *
- * Registers world settings, initializes the socket channel,
- * wires up the enforcer and UI hooks.
+ * Registers world settings, wires up the enforcer and UI hooks,
+ * and exposes the API other modules use (game.modules.get("niks-settings-locks").api).
  */
 
 import {
-    MODULE_ID, SETTING_LOCK_MAP, SETTING_MIN_ROLE, SETTING_ALLOW_SETTINGS_MODIFY,
-    canManageLocks, registerLockMapQuery
+    MODULE_ID, SETTING_LOCK_MAP, SETTING_MIN_ROLE, SETTING_ALLOW_SETTINGS_MODIFY, LOCK_TYPES, KB_PREFIX,
+    LOCKS_CHANGED_HOOK, canManageLocks, canUserManageLocks, registerLockMapQuery, getLock, getLockMap
 } from "./lock-store.js";
-import { initEnforcer, registerSocketListener, applyLocks } from "./enforcer.js";
+import { initEnforcer, applyLocks, onLockMapChanged } from "./enforcer.js";
 import { initSettingsUI } from "./settings-ui.js";
 import { initControlsUI } from "./controls-ui.js";
-import { LockManagerApp } from "./lock-manager.js";
+import { LockManagerApp, initLockManager } from "./lock-manager.js";
+import { changeLockType } from "./lock-picker.js";
 import { checkConflictOnReady } from "./conflict-guard.js";
 import { initLockLog, logLockMapChange } from "./lock-log.js";
 
@@ -32,8 +33,11 @@ Hooks.once("init", () => {
         type: Object,
         default: {},
         restricted: true,
-        // Runs on every client when the lock map is saved: log what changed
-        onChange: (_value, _options, userId) => logLockMapChange(userId)
+        // Runs on every client when the lock map is saved, whoever saved it: log what changed and apply the locks
+        onChange: (_value, _options, userId) => {
+            logLockMapChange(userId);
+            onLockMapChanged(userId);
+        }
     });
 
     // Register the minimum role setting
@@ -82,6 +86,28 @@ Hooks.once("init", () => {
     // Register libWrapper wrappers (must happen early, before any set() calls)
     initEnforcer();
 
+    // API for other modules (e.g. Nik's Action HUD), so they don't need to read or write the lock map themselves
+    game.modules.get(MODULE_ID).api = Object.freeze({
+        LOCK_TYPES: [...LOCK_TYPES],
+        KB_PREFIX,
+        LOCKS_CHANGED_HOOK,
+        canManageLocks,
+        canUserManageLocks,
+        getLock,
+        getLockMap,
+        /**
+         * Change the lock of a setting ("namespace.key") or keybinding ("kb:namespace.action").
+         * @param {string} lockKey
+         * @param {"soft"|"hard"|"player"|null} type  null removes the lock
+         * @returns {Promise<boolean>} Whether the lock changed
+         */
+        changeLockType: async (lockKey, type) => {
+            if (!canManageLocks()) throw new Error(`${MODULE_ID} | You are not allowed to manage settings locks.`);
+            if (type !== null && !LOCK_TYPES.includes(type)) throw new Error(`${MODULE_ID} | Invalid lock type: ${type}`);
+            return changeLockType(lockKey, type);
+        }
+    });
+
     console.log(`${MODULE_ID} | Initialized.`);
 });
 
@@ -90,6 +116,8 @@ Hooks.once("setup", () => {
     initSettingsUI();
     // Initialize the controls UI hooks (renderControlsConfig)
     initControlsUI();
+    // Keep open Lock Manager windows up to date when locks change
+    initLockManager();
 });
 
 Hooks.once("ready", async () => {
@@ -102,8 +130,6 @@ Hooks.once("ready", async () => {
     // Base for the lock change log in the console
     initLockLog();
 
-    // Register socket listener (game.socket is now available)
-    registerSocketListener();
     // Apply all locks on this client; a reload they need happens right away, without asking
     await applyLocks({ onLoad: true });
     // Check for overlapping module lock settings (Carolingian UI)

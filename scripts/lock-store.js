@@ -14,7 +14,6 @@ export const MODULE_ID = "niks-settings-locks";
 export const SETTING_LOCK_MAP = "lockMap";
 export const SETTING_MIN_ROLE = "minimumRole";
 export const SETTING_ALLOW_SETTINGS_MODIFY = "allowSettingsModify";
-export const SOCKET_CHANNEL = `module.${MODULE_ID}`;
 export const KB_PREFIX = "kb:";
 
 /** All valid lock types. */
@@ -23,7 +22,11 @@ export const LOCK_TYPES = ["soft", "hard", "player"];
 /** User query (CONFIG.queries) a lock manager without world-setting permission sends to the active GM. */
 export const QUERY_SET_LOCK_MAP = `${MODULE_ID}.setLockMap`;
 
-/** Hook fired on a client after it re-applied locks from a GM broadcast. Receives the Set of changed lock keys. */
+/**
+ * Hook fired on every client after it re-applied the locks because the lock map changed.
+ * Receives the Set of lock keys whose values were changed on this client, and the Set of lock keys whose lock
+ * entries were added, removed or changed.
+ */
 export const LOCKS_CHANGED_HOOK = `${MODULE_ID}.locksChanged`;
 
 /** Before 14.5.1 the applied soft-lock revisions were stored once per browser, shared by every world. */
@@ -148,16 +151,14 @@ export function getLock(settingKey) {
 
 /**
  * Set or update a lock for a single setting.
- * Automatically increments the revision number.
+ * Automatically gives it a new revision number.
  * @param {string} settingKey
  * @param {"soft"|"hard"|"player"} type
  * @param {*} value
  */
 export async function setLock(settingKey, type, value) {
     const map = getLockMap();
-    const existing = map[settingKey];
-    const rev = (existing?.rev ?? 0) + 1;
-    map[settingKey] = { type, value, rev };
+    map[settingKey] = { type, value, rev: nextRev(map[settingKey]?.rev) };
     await setLockMap(map);
 }
 
@@ -172,6 +173,34 @@ export async function removeLock(settingKey) {
     await setLockMap(map);
     // Clean up the soft-lock revision tracking for this key
     clearSoftLockRev(settingKey);
+}
+
+/**
+ * A new revision number for a lock, higher than any it had before.
+ * Revisions are based on the time instead of counting up from the lock's last one: a removed lock has no last
+ * revision, and players' browsers still remember the revision of the suggested value they last got. A lock added
+ * again with revision 1 would never reach them.
+ * @param {number} [previousRev]
+ * @returns {number}
+ */
+export function nextRev(previousRev) {
+    return Math.max((previousRev ?? 0) + 1, Date.now());
+}
+
+/**
+ * The keys whose lock entries differ between two lock maps (added, removed, or changed type, value or revision).
+ * @param {object} before
+ * @param {object} after
+ * @returns {Set<string>}
+ */
+export function diffLockKeys(before, after) {
+    const keys = new Set();
+    for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
+        const a = before?.[key];
+        const b = after?.[key];
+        if (!a || !b || a.type !== b.type || a.rev !== b.rev || !foundry.utils.equals(a.value, b.value)) keys.add(key);
+    }
+    return keys;
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +334,7 @@ export async function reenforceSoftLocks() {
     let count = 0;
     for (const lock of Object.values(map)) {
         if (lock.type === "soft") {
-            lock.rev = (lock.rev ?? 0) + 1;
+            lock.rev = nextRev(lock.rev);
             count++;
         }
     }
@@ -345,7 +374,6 @@ export function exportLocks() {
 
 /**
  * Import locks from a JSON file. Prompts for file selection.
- * The caller is responsible for applying the imported locks on this client (see applyLocks).
  * @returns {Promise<number>} The number of imported locks (0 if cancelled or failed)
  */
 export async function importLocks() {
@@ -386,25 +414,23 @@ export async function importLocks() {
                 const map = getLockMap();
                 let imported = 0;
                 for (const [key, entry] of Object.entries(incoming)) {
-                    // Validate entry structure
-                    if (!entry || !LOCK_TYPES.includes(entry.type)) {
+                    // Validate entry structure (keybinding locks hold a list of bindings)
+                    const validValue = !key.startsWith(KB_PREFIX) || Array.isArray(entry?.value);
+                    if (!entry || !LOCK_TYPES.includes(entry.type) || !validValue) {
                         console.warn(`${MODULE_ID} | Skipping invalid lock entry: ${key}`, entry);
                         continue;
                     }
-                    // Bump rev so soft locks re-apply
-                    const existingRev = map[key]?.rev ?? 0;
+                    // New revision so suggested values reach players again
                     map[key] = {
                         type: entry.type,
                         value: entry.value,
-                        rev: existingRev + 1
+                        rev: nextRev(map[key]?.rev)
                     };
                     imported++;
                 }
 
+                // Every client applies the new lock map when it's saved
                 await setLockMap(map);
-
-                // Broadcast to all connected clients
-                game.socket.emit(SOCKET_CHANNEL, { action: "apply-locks" });
 
                 const successKey = imported === 1 ? "NSL.Notifications.ImportSuccessOne" : "NSL.Notifications.ImportSuccessMany";
                 ui.notifications.info(game.i18n.format(successKey, { count: imported }));

@@ -6,8 +6,7 @@
  * and the Lock Manager.
  */
 
-import { KB_PREFIX, SOCKET_CHANNEL, getLock, setLock, removeLock, getEditableBindings } from "./lock-store.js";
-import { refreshHardLockSet, applyLock } from "./enforcer.js";
+import { KB_PREFIX, getLock, setLock, removeLock, getEditableBindings } from "./lock-store.js";
 
 /**
  * The lock states in menu order. `type` is the stored lock type (null = unlocked).
@@ -120,25 +119,21 @@ export function getCurrentValue(lockKey) {
 }
 
 /**
- * Change an item's lock type and broadcast it.
+ * Change an item's lock type.
  * Locking an unlocked item uses your current value; switching between lock types keeps the locked value.
- * Because "Locked for everyone" also applies to you, switching to it applies the locked value to this client.
+ * Every client applies the saved lock map (see onLockMapChanged), so switching to "Locked for everyone" also
+ * applies the locked value to this client.
  * @param {string} lockKey
  * @param {string|null} newType  "soft" | "player" | "hard", or null to unlock
- * @returns {Promise<{changed: boolean, localValueChanged: boolean}>}
+ * @returns {Promise<boolean>} Whether the lock changed
  */
 export async function changeLockType(lockKey, newType) {
     const lock = getLock(lockKey);
-    if ((lock?.type ?? null) === newType) return { changed: false, localValueChanged: false };
+    if ((lock?.type ?? null) === newType) return false;
 
     if (!newType) await removeLock(lockKey);
     else await setLock(lockKey, newType, lock ? lock.value : getCurrentValue(lockKey));
-
-    refreshHardLockSet();
-    game.socket.emit(SOCKET_CHANNEL, { action: "apply-locks" });
-
-    const localValueChanged = newType === "hard" ? await applyLock(lockKey) : false;
-    return { changed: true, localValueChanged };
+    return true;
 }
 
 // ---------------------------------------------------------------------------

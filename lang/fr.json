@@ -36,7 +36,6 @@
       "ImportFailed": "Échec de l'import des verrous : {error}",
       "NoLocksToExport": "Aucun verrou à exporter.",
       "ReloadForcing": "Certains paramètres verrouillés nécessitent un rechargement pour prendre effet. Rechargement en cours…",
-      "LocksEnforced": "Le MJ a mis à jour les verrous.",
       "SoftLocksReenforcedOne": "{count} valeur suggérée renvoyée. Les joueurs connectés la reçoivent maintenant, les autres à leur prochaine connexion.",
       "SoftLocksReenforcedMany": "{count} valeurs suggérées renvoyées. Les joueurs connectés les reçoivent maintenant, les autres à leur prochaine connexion.",
       "NoSoftLocks": "Il n'y a aucune valeur suggérée à renvoyer.",
