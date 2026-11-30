@@ -25,7 +25,8 @@ Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
 - **Controls Support** — Lock keybinding (control) configurations, ensuring consistent hotkeys across all clients.
 - **Inline Lock Icons** — Lock icons appear next to every lockable item in both the Configure Settings and Configure Controls windows. Locked fields can't be changed with the mouse or the keyboard, and Foundry's **Reset Defaults** button leaves them alone.
 - **Lock Manager** — A dedicated management window with a filterable table of all lockable settings and controls, type-appropriate value editors, keybinding display, type filter buttons (All / Settings / Controls), and quick toggles to filter for locked or hidden settings. Settings that store structured data are edited as JSON. When locks change, only the affected rows update, so your scroll position and other edits are kept.
-- **Update Prompt** — When the GM changes items that have a suggested value or are locked for everyone, a prompt shows the old and new values and lets them choose which ones to update for players. For items locked for everyone, declined changes are undone. Saving Configure Settings without changing a locked item doesn't ask.
+- **Edit Locked Value** — Choose **Edit locked value…** in the lock picker of any locked item to change the value players get without touching your own. Settings use the same input as Configure Settings (structured values as JSON), controls get a key recorder. Only for **Locked for everyone** does the new value also apply to you.
+- **Your changes follow** — When you change your own value of an item with a suggested value or one locked for everyone (for example in a settings sub-menu), the lock takes your new value right away and players get it. A notification names the items that were updated. Saving Configure Settings without changing a locked item changes nothing.
 - **Re-send Suggested Values** — Send all suggested values to players again, even to players who changed them. Connected players get them right away, others on their next login.
 - **Export / Import** — Save and restore lock configurations as JSON files, including setting and keybinding locks.
 - **Clear All Locks** — Remove all locks at once from both the Settings Config and the Lock Manager.
@@ -42,7 +43,7 @@ Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
 | Player can change it | ✓ | ✗ Blocked | ✗ Blocked |
 | Applied to the GM | ✗ | ✗ (GM keeps their own value) | ✓ |
 | Input disabled | No | Yes (players only) | Yes (everyone) |
-| Changing the locked value | GM changes their own setting, then confirms in the prompt | Lock Manager: edit the value (settings) or copy your bindings (controls) | GM changes the setting, then confirms in the prompt |
+| Changing the locked value | **Edit locked value…** (your own value stays), or change your own value | **Edit locked value…** or the Lock Manager (your own value stays) | **Edit locked value…**, or change the value in a sub-menu |
 
 Locking an unlocked item uses your current value. Changing an existing lock to another option keeps its locked value; switching to **Locked for everyone** applies that value to you as well.
 
@@ -64,13 +65,14 @@ Lock managers aren't affected by suggested values or player locks (only by "Lock
 2. A lock icon appears to the left of each client/user setting and each control
 3. **Click** the icon (or Tab to it and press Enter) to open the lock picker, then choose an option
 4. Changes are saved immediately and sent to all connected clients
+5. On a locked item, choose **Edit locked value…** in the picker to set the value players get without changing your own
 
 Players see the icon only on items that have a suggested value or are locked; hovering it explains what the GM set.
 
 ### Lock Manager
 1. Open **Settings → Module Settings → Nik's Settings Locks → Open Lock Manager**
 2. Browse, filter, and manage locks for all settings and controls in one place
-3. Settings show type-appropriate input controls; keybindings show key combo badges
+3. Settings show type-appropriate input controls; keybindings show key combo badges with a button to edit the locked bindings
 4. Use the toolbar buttons to export, import, re-send suggested values, or clear all locks
 
 ### Re-sending Suggested Values

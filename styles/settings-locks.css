@@ -251,6 +251,13 @@
 #context-menu.nsl-lock-picker li.nsl-player > i:first-child { color: var(--nsl-color-player); }
 #context-menu.nsl-lock-picker li.nsl-hard > i:first-child { color: var(--nsl-color-hard); }
 
+/* "Edit locked value…" sits below the lock types */
+#context-menu.nsl-lock-picker li.nsl-picker-edit {
+    border-top: 1px solid var(--color-border, currentColor);
+    margin-top: 4px;
+    padding-top: 6px;
+}
+
 /* --------------------------------------------------------------------------
    Disabled Inputs (hard-locked settings — all users)
    Uses a pseudo-element overlay to block interaction instead of
@@ -743,17 +750,17 @@ select.nsl-value-input {
     box-shadow: none;
 }
 
-/* "Use my bindings" button on player-locked keybinding rows */
-.nsl-btn.nsl-btn-sync-bindings {
+/* "Edit locked value" button on locked keybinding rows */
+.nsl-btn.nsl-btn-edit-bindings {
     flex: 0 0 auto;
     margin-left: auto;
     padding: 2px 6px;
-    color: var(--nsl-color-player);
+    color: var(--nsl-text-secondary);
 }
 
-.nsl-btn.nsl-btn-sync-bindings:hover {
-    color: var(--nsl-color-player-hover);
-    background: var(--nsl-color-player-bg-hover);
+.nsl-btn.nsl-btn-edit-bindings:hover {
+    color: var(--nsl-text-primary);
+    background: var(--nsl-btn-bg-hover);
 }
 
 /* --------------------------------------------------------------------------
@@ -911,4 +918,75 @@ select.nsl-value-input {
     opacity: 0.6;
     cursor: not-allowed;
     transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   Lock Value Editor
+   Uses Foundry's standard-form styles; only the lock description and the
+   key recorder need their own rules.
+   -------------------------------------------------------------------------- */
+
+.nsl-value-editor .nsl-value-editor-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.nsl-value-editor .nsl-value-editor-desc {
+    margin: 0;
+}
+
+.nsl-value-editor .nsl-value-editor-desc.nsl-soft > i { color: var(--nsl-color-soft); }
+.nsl-value-editor .nsl-value-editor-desc.nsl-player > i { color: var(--nsl-color-player); }
+.nsl-value-editor .nsl-value-editor-desc.nsl-hard > i { color: var(--nsl-color-hard); }
+
+.nsl-value-editor .nsl-value-editor-own {
+    margin: 0;
+}
+
+.nsl-value-editor .nsl-value-editor-json {
+    font-family: var(--font-mono, monospace);
+    min-height: 6lh;
+}
+
+.nsl-value-editor .nsl-kb-fields {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.nsl-value-editor .nsl-kb-fixed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.nsl-value-editor .nsl-kb-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.nsl-value-editor .nsl-kb-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.nsl-value-editor .nsl-kb-input {
+    flex: 1;
+    cursor: pointer;
+}
+
+.nsl-value-editor .nsl-kb-remove {
+    flex: 0 0 auto;
+    width: var(--input-height, 28px);
+}
+
+.nsl-value-editor .nsl-kb-empty {
+    margin: 0;
 }

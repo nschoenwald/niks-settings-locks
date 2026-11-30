@@ -7,6 +7,7 @@
  */
 
 import { KB_PREFIX, getLock, setLock, removeLock, getEditableBindings } from "./lock-store.js";
+import { canEditLockValue, openLockValueEditor } from "./lock-value-editor.js";
 
 /**
  * The lock states in menu order. `type` is the stored lock type (null = unlocked).
@@ -173,6 +174,17 @@ export function bindLockPicker(container, onSelect) {
                     await onSelect(picked, state.type);
                 }
             }));
+            // Locked items: change the locked value without changing your own
+            const lockKey = target.dataset.lockKey;
+            if (current && lockKey && canEditLockValue(lockKey)) {
+                menu.menuItems.push({
+                    label: "NSL.Picker.EditValue",
+                    icon: "fa-solid fa-pen-to-square",
+                    classes: "nsl-picker-edit",
+                    hint: current === "hard" ? "NSL.Picker.EditValueHintHard" : "NSL.Picker.EditValueHint",
+                    onClick: () => openLockValueEditor(lockKey)
+                });
+            }
         }
     });
 }

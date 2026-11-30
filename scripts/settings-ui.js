@@ -202,8 +202,7 @@ function _syncInputValue(group, settingKey) {
 
 /**
  * Put locked inputs back after Foundry's "Reset Defaults" button, which resets every input in the form.
- * Without this, saving afterwards tries to change the locked settings (blocked with a warning for players,
- * an update prompt for the GM).
+ * Without this, saving afterwards tries to change the locked settings (blocked with a warning for players).
  * @param {HTMLElement} html
  */
 function _guardResetDefaults(html) {

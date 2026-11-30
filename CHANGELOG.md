@@ -2,6 +2,14 @@
 
 All notable changes to Nik's Settings Locks are documented in this file.
 
+## [14.8.0] — 2026-11-30
+### Added
+- **Edit locked value** — The lock picker of every locked setting or control has a new entry, **Edit locked value…**. It opens a small window where you set the value players get, without changing your own. Settings use the same input as in Configure Settings; controls get a key recorder, so you no longer need to change your own bindings first. For items locked for everyone, the new value applies to you too.
+
+### Changed
+- **No more update prompt** — Changing your own value of an item with a suggested value or one locked for everyone no longer asks what to do. The lock takes your new value right away, players get it, and a notification names what was updated. To give players a different value than your own, use **Locked for players** or a suggested value and **Edit locked value…**.
+- **Lock Manager** — The "Use my bindings" button on locked controls is replaced by an edit button that opens the key recorder. The window has a "Use my value" button instead.
+
 ## [14.7.1] — 2026-11-30
 ### Changed
 - **French translation**: 1 text whose English changed recently shows in English until its updated French has been reviewed.

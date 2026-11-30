@@ -9,7 +9,7 @@
     },
     "LockHint": {
       "None": "Players can change this freely.",
-      "Soft": "Players get your value once and can change it afterwards.",
+      "Soft": "Players get your value once and can change it afterwards. Changing your own value updates it.",
       "Player": "Players are kept on the locked value. You keep your own.",
       "Hard": "Everyone, including you, is kept on the locked value."
     },
@@ -39,21 +39,34 @@
       "SoftLocksReenforcedOne": "Re-sent {count} suggested value. Connected players get it now, others when they next log in.",
       "SoftLocksReenforcedMany": "Re-sent {count} suggested values. Connected players get them now, others when they next log in.",
       "NoSoftLocks": "There are no suggested values to re-send.",
-      "SoftLocksUpdated": "Updated {count} suggested value(s) for players.",
-      "HardLocksUpdated": "Updated {count} locked value(s) for everyone.",
-      "NoActiveGM": "A GM must be logged in to save lock changes."
+      "NoActiveGM": "A GM must be logged in to save lock changes.",
+      "SoftLockValueUpdated": "Updated the suggested value for players: {names}.",
+      "HardLockValueUpdated": "Updated the value locked for everyone: {names}.",
+      "PlayerLockValueUpdated": "Updated the value locked for players: {names}."
     },
-    "Prompt": {
-      "SoftTitle": "Update suggested values?",
-      "SoftDesc": "You changed settings or controls that have a suggested value for players. Ticked items send your new value to players. Unticked items only change for you.",
-      "SoftCheckbox": "Suggest the new value to players",
-      "SoftApply": "Apply",
-      "SoftDecline": "Only for me",
-      "HardTitle": "Change values locked for everyone?",
-      "HardDesc": "You changed settings or controls that are locked for everyone, so they also apply to you. Ticked items update the locked value for everyone. Unticked items are changed back to the locked value.",
-      "HardCheckbox": "Update the locked value for everyone",
-      "HardApply": "Apply",
-      "HardDecline": "Undo my changes"
+    "Picker": {
+      "EditValue": "Edit locked value…",
+      "EditValueHint": "Change the value players get. Your own stays as it is.",
+      "EditValueHintHard": "Change the value for everyone, including you."
+    },
+    "Editor": {
+      "Title": "Locked value: {name}",
+      "DescSoft": "Players get this value once and can change it afterwards. Saving sends it to all players again.",
+      "DescPlayer": "Players are kept on this value.",
+      "DescHard": "Everyone, including you, is kept on this value.",
+      "YourValue": "Your own value (not changed): {value}",
+      "UseMine": "Use my value",
+      "Save": "Save",
+      "Uneditable": "Always bound, can't be changed.",
+      "AddBinding": "Add binding",
+      "RemoveBinding": "Remove binding",
+      "NoBindings": "No bindings.",
+      "PressKey": "Press a key combination…",
+      "BindingLabel": "Binding {index}",
+      "KeybindingHint": "Click a field and press the key combination. Tab moves to the next field.",
+      "KeyNotAllowed": "{key} can't be used for this control.",
+      "InvalidValue": "Invalid value: {error}",
+      "LockRemoved": "This item is no longer locked."
     },
     "Settings": {
       "OpenManager": "Open Lock Manager",
@@ -97,7 +110,6 @@
       "OrphanedRemoveAllConfirmMany": "Remove all {count} orphaned locks? This can't be undone.",
       "OrphanedRemoveAllInactive": "{count} of them belong to modules that are only turned off and would work again once those modules are turned back on.",
       "OrphanedInactiveTag": "Module turned off",
-      "UseMyBindings": "Use my current bindings as the locked player bindings",
       "InvalidJSON": "Invalid JSON value."
     },
     "Export": {

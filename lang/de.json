@@ -9,7 +9,7 @@
     },
     "LockHint": {
       "None": "Spieler können das frei ändern.",
-      "Soft": "Spieler erhalten einmal deinen Wert und können ihn danach ändern.",
+      "Soft": "Spieler erhalten einmal deinen Wert und können ihn danach ändern. Änderst du deinen eigenen Wert, wird er aktualisiert.",
       "Player": "Spieler bleiben auf dem gesperrten Wert. Du behältst deinen eigenen.",
       "Hard": "Alle, auch du, bleiben auf dem gesperrten Wert."
     },
@@ -39,21 +39,34 @@
       "SoftLocksReenforcedOne": "{count} vorgeschlagener Wert erneut gesendet. Verbundene Spieler erhalten ihn jetzt, andere bei der nächsten Anmeldung.",
       "SoftLocksReenforcedMany": "{count} vorgeschlagene Werte erneut gesendet. Verbundene Spieler erhalten sie jetzt, andere bei der nächsten Anmeldung.",
       "NoSoftLocks": "Es gibt keine vorgeschlagenen Werte zum erneuten Senden.",
-      "SoftLocksUpdated": "{count} vorgeschlagene(n) Wert(e) für Spieler aktualisiert.",
-      "HardLocksUpdated": "{count} gesperrte(n) Wert(e) für alle aktualisiert.",
-      "NoActiveGM": "Zum Speichern von Sperränderungen muss eine SL angemeldet sein."
+      "NoActiveGM": "Zum Speichern von Sperränderungen muss eine SL angemeldet sein.",
+      "SoftLockValueUpdated": "Vorgeschlagener Wert für Spieler aktualisiert: {names}.",
+      "HardLockValueUpdated": "Für alle gesperrter Wert aktualisiert: {names}.",
+      "PlayerLockValueUpdated": "Für Spieler gesperrter Wert aktualisiert: {names}."
     },
-    "Prompt": {
-      "SoftTitle": "Vorgeschlagene Werte aktualisieren?",
-      "SoftDesc": "Du hast Einstellungen oder Steuerungen geändert, die einen vorgeschlagenen Wert für Spieler haben. Angehakte Einträge senden deinen neuen Wert an die Spieler. Nicht angehakte ändern sich nur für dich.",
-      "SoftCheckbox": "Neuen Wert den Spielern vorschlagen",
-      "SoftApply": "Anwenden",
-      "SoftDecline": "Nur für mich",
-      "HardTitle": "Für alle gesperrte Werte ändern?",
-      "HardDesc": "Du hast Einstellungen oder Steuerungen geändert, die für alle gesperrt sind und daher auch für dich gelten. Angehakte Einträge aktualisieren den gesperrten Wert für alle. Nicht angehakte werden auf den gesperrten Wert zurückgesetzt.",
-      "HardCheckbox": "Gesperrten Wert für alle aktualisieren",
-      "HardApply": "Anwenden",
-      "HardDecline": "Meine Änderungen rückgängig machen"
+    "Picker": {
+      "EditValue": "Gesperrten Wert bearbeiten…",
+      "EditValueHint": "Ändert den Wert, den Spieler erhalten. Dein eigener bleibt, wie er ist.",
+      "EditValueHintHard": "Ändert den Wert für alle, auch für dich."
+    },
+    "Editor": {
+      "Title": "Gesperrter Wert: {name}",
+      "DescSoft": "Spieler erhalten diesen Wert einmal und können ihn danach ändern. Beim Speichern wird er erneut an alle Spieler gesendet.",
+      "DescPlayer": "Spieler bleiben auf diesem Wert.",
+      "DescHard": "Alle, auch du, bleiben auf diesem Wert.",
+      "YourValue": "Dein eigener Wert (wird nicht geändert): {value}",
+      "UseMine": "Meinen Wert übernehmen",
+      "Save": "Speichern",
+      "Uneditable": "Immer belegt, kann nicht geändert werden.",
+      "AddBinding": "Belegung hinzufügen",
+      "RemoveBinding": "Belegung entfernen",
+      "NoBindings": "Keine Belegungen.",
+      "PressKey": "Tastenkombination drücken…",
+      "BindingLabel": "Belegung {index}",
+      "KeybindingHint": "Klicke in ein Feld und drücke die Tastenkombination. Tab springt zum nächsten Feld.",
+      "KeyNotAllowed": "{key} kann für diese Steuerung nicht verwendet werden.",
+      "InvalidValue": "Ungültiger Wert: {error}",
+      "LockRemoved": "Dieser Eintrag ist nicht mehr gesperrt."
     },
     "Settings": {
       "OpenManager": "Sperrverwaltung öffnen",
@@ -97,7 +110,6 @@
       "OrphanedRemoveAllConfirmMany": "Alle {count} verwaisten Sperren entfernen? Das lässt sich nicht rückgängig machen.",
       "OrphanedRemoveAllInactive": "{count} davon gehören zu Modulen, die nur deaktiviert sind, und würden wieder wirken, sobald diese Module aktiviert werden.",
       "OrphanedInactiveTag": "Modul deaktiviert",
-      "UseMyBindings": "Meine aktuellen Tastenbelegungen als gesperrte Spielerbelegungen verwenden",
       "InvalidJSON": "Ungültiger JSON-Wert."
     },
     "Export": {

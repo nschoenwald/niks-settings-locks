@@ -4,6 +4,8 @@
  * Shared helpers for showing setting and keybinding values to users.
  */
 
+import { KB_PREFIX } from "./lock-store.js";
+
 /**
  * Format a single keybinding as a readable key combo, the way Configure Controls shows it (e.g. "Control + Shift + K").
  * @param {{key: string, logicalKey?: string, modifiers?: string[]}} binding
@@ -37,4 +39,19 @@ export function formatValue(value, isKeybinding = false) {
         return text.length > 60 ? `${text.slice(0, 57)}…` : text;
     }
     return String(value);
+}
+
+/**
+ * Human-readable name of a setting ("namespace.key") or keybinding ("kb:namespace.action") lock key.
+ * Falls back to the key when the item isn't registered.
+ * @param {string} lockKey
+ * @returns {string}
+ */
+export function lockDisplayName(lockKey) {
+    if (lockKey.startsWith(KB_PREFIX)) {
+        const actionConfig = game.keybindings.actions.get(lockKey.slice(KB_PREFIX.length));
+        return actionConfig?.name ? game.i18n.localize(actionConfig.name) : lockKey;
+    }
+    const settingConfig = game.settings.settings.get(lockKey);
+    return settingConfig?.name ? game.i18n.localize(settingConfig.name) : lockKey;
 }

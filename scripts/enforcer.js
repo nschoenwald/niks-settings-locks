@@ -10,10 +10,10 @@
 
 import {
     MODULE_ID, KB_PREFIX,
-    getLockMap, getLock, shouldApplySoftLock, markSoftLockApplied,
+    getLockMap, setLockMap, getLock, nextRev, shouldApplySoftLock, markSoftLockApplied,
     canManageLocks, getEditableBindings, diffLockKeys, LOCKS_CHANGED_HOOK
 } from "./lock-store.js";
-import { promptLockUpdates } from "./lock-update-prompt.js";
+import { lockDisplayName } from "./format.js";
 import { formatLogValue } from "./lock-log.js";
 
 /** Lock keys whose value this module is writing right now; their writes skip the set() wrappers. */
@@ -28,12 +28,16 @@ let _knownLockMap = null;
 /** sessionStorage key holding the lock keys that forced the last reload on load (see _isReloadLoop). */
 const RELOAD_GUARD_KEY = `${MODULE_ID}.loadReloadKeys`;
 
-/** Batching for the GM's changes to locked items, per lock type, so one prompt covers a whole form save. */
-const _pendingLockUpdates = { soft: new Map(), hard: new Map() };
-const _lockUpdateTimeouts = { soft: null, hard: null };
+/**
+ * Batching for the lock manager's own changes to items with a suggested value or locked for everyone: they update
+ * the lock directly, and a whole form save is written to the lock map once.
+ * @type {Map<string, {type: string, value: *}>}
+ */
+const _pendingLockUpdates = new Map();
+let _lockUpdateTimeout = null;
 
-/** Lock update prompts that are open; a reload prompt waits for them (see _wrapReloadConfirm). */
-const _openLockPrompts = new Set();
+/** Lock map writes for those changes that are in progress; a reload prompt waits for them (see _wrapReloadConfirm). */
+const _lockUpdateWrites = new Set();
 
 /** sessionStorage key holding the "Applied … locked item(s)" log of a load that forced a reload, shown again after it. */
 const RELOAD_LOG_KEY = `${MODULE_ID}.reloadLog`;
@@ -44,40 +48,64 @@ let _lastAppliedLog = null;
 /** The reload prompt currently shown, so a second request joins it instead of stacking another. */
 let _reloadConfirm = null;
 
+/**
+ * Queue an update of a lock's value after the lock manager changed their own value of a locked item.
+ * @param {"soft"|"hard"} type
+ * @param {string} key    The lock key
+ * @param {*} value       The lock manager's new value
+ */
 function _queueLockUpdate(type, key, value) {
-    _pendingLockUpdates[type].set(key, value);
-    if (_lockUpdateTimeouts[type] !== null) {
-        clearTimeout(_lockUpdateTimeouts[type]);
-    }
-    _lockUpdateTimeouts[type] = setTimeout(() => {
-        const updates = new Map(_pendingLockUpdates[type]);
-        _pendingLockUpdates[type].clear();
-        _lockUpdateTimeouts[type] = null;
-        // Declined changes to values locked for everyone are undone: the lock binds the GM too
-        const onDecline = type === "hard" ? _restoreLockedValues : undefined;
-        const prompt = promptLockUpdates(type, updates, { onDecline })
+    _pendingLockUpdates.set(key, { type, value });
+    if (_lockUpdateTimeout !== null) clearTimeout(_lockUpdateTimeout);
+    _lockUpdateTimeout = setTimeout(() => {
+        const updates = new Map(_pendingLockUpdates);
+        _pendingLockUpdates.clear();
+        _lockUpdateTimeout = null;
+        const write = _writeLockUpdates(updates)
             .catch(err => console.error(`${MODULE_ID} | Failed to update locks:`, err))
-            .finally(() => _openLockPrompts.delete(prompt));
-        _openLockPrompts.add(prompt);
+            .finally(() => _lockUpdateWrites.delete(write));
+        _lockUpdateWrites.add(write);
     }, 100);
 }
 
 /**
- * Resolve once no lock update prompt is queued or open.
+ * Write queued lock value updates to the lock map in one save.
+ * Every client applies the saved lock map, so players get the new value right away (a suggested value as a new
+ * revision, so it reaches players who changed theirs too).
+ * @param {Map<string, {type: string, value: *}>} updates
  */
-async function _lockPromptsSettled() {
-    while (_lockUpdateTimeouts.soft !== null || _lockUpdateTimeouts.hard !== null || _openLockPrompts.size) {
-        if (_openLockPrompts.size) await Promise.allSettled([..._openLockPrompts]);
-        else await new Promise(resolve => setTimeout(resolve, 50));
+async function _writeLockUpdates(updates) {
+    const map = getLockMap();
+    const updated = { soft: [], hard: [] };
+    for (const [key, { type, value }] of updates) {
+        // The lock was removed or changed to another type meanwhile: leave it alone
+        if (map[key]?.type !== type) continue;
+        map[key] = { type, value, rev: nextRev(map[key].rev) };
+        updated[type].push(key);
     }
+    if (!updated.soft.length && !updated.hard.length) return;
+
+    try {
+        await setLockMap(map);
+    } catch (err) {
+        // A value locked for everyone binds the lock manager too: put it back when the lock couldn't be updated
+        for (const key of updated.hard) await applyLock(key);
+        throw err;
+    }
+
+    const names = list => list.map(lockDisplayName).join(", ");
+    if (updated.soft.length) ui.notifications.info(game.i18n.format("NSL.Notifications.SoftLockValueUpdated", { names: names(updated.soft) }));
+    if (updated.hard.length) ui.notifications.info(game.i18n.format("NSL.Notifications.HardLockValueUpdated", { names: names(updated.hard) }));
 }
 
 /**
- * Put this client's values back to their locked values.
- * @param {string[]} keys
+ * Resolve once no lock value update is queued or being written.
  */
-async function _restoreLockedValues(keys) {
-    for (const key of keys) await applyLock(key);
+async function _lockUpdatesSettled() {
+    while (_lockUpdateTimeout !== null || _lockUpdateWrites.size) {
+        if (_lockUpdateWrites.size) await Promise.allSettled([..._lockUpdateWrites]);
+        else await new Promise(resolve => setTimeout(resolve, 50));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -187,7 +215,7 @@ async function _applyLocks({ onLoad = false, notify = true } = {}) {
 
 /**
  * Apply a single lock from the world lock map to this client.
- * Used to put a value back after the GM declined to update a lock that is locked for everyone.
+ * Used to put a value back when updating a lock that is locked for everyone failed.
  * @param {string} lockKey  "namespace.key" or "kb:namespace.action"
  * @returns {Promise<boolean>} Whether the value was changed on this client
  */
@@ -463,7 +491,8 @@ function _wrapSettingsSet() {
         if (!lock || !_isLockableSetting(settingKey)) return wrapped(namespace, key, value, ...rest);
 
         if (canManageLocks()) {
-            // Player locks: the GM's value is personal, nothing to do
+            // Player locks: the GM's value is personal, nothing to do.
+            // Suggested values and values locked for everyone follow the GM's change (see _queueLockUpdate).
             if (lock.type !== "hard" && lock.type !== "soft") return wrapped(namespace, key, value, ...rest);
             let previous;
             try {
@@ -526,14 +555,14 @@ function _wrapKeybindingsSet() {
 }
 
 /**
- * Wrap SettingsConfig.reloadConfirm so Foundry's reload prompt waits for the lock update prompt.
- * Saving Configure Settings sets the values (which queues the lock prompt) and then asks to reload right away,
- * so both dialogs opened together, and reloading before answering the lock prompt lost the lock change.
- * Declining a "Locked for everyone" change can ask to reload again (_handleReload); that request joins the open prompt.
+ * Wrap SettingsConfig.reloadConfirm so Foundry's reload prompt waits until the lock updates are saved.
+ * Saving Configure Settings sets the values (which queues the lock updates) and then asks to reload right away;
+ * reloading before the lock map was saved would lose the lock change.
+ * A second reload request (e.g. from _handleReload) joins the open prompt.
  */
 function _wrapReloadConfirm() {
     libWrapper.register(MODULE_ID, "foundry.applications.settings.SettingsConfig.reloadConfirm", async function (wrapped, options = {}, ...rest) {
-        await _lockPromptsSettled();
+        await _lockUpdatesSettled();
         if (_reloadConfirm && (_reloadConfirm.world || !options.world)) return _reloadConfirm.promise;
         const entry = { promise: wrapped(options, ...rest), world: !!options.world };
         _reloadConfirm = entry;

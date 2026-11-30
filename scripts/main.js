@@ -14,6 +14,7 @@ import { initSettingsUI } from "./settings-ui.js";
 import { initControlsUI } from "./controls-ui.js";
 import { LockManagerApp, initLockManager } from "./lock-manager.js";
 import { changeLockType } from "./lock-picker.js";
+import { initLockValueEditor } from "./lock-value-editor.js";
 import { checkConflictOnReady } from "./conflict-guard.js";
 import { initLockLog, logLockMapChange } from "./lock-log.js";
 
@@ -118,6 +119,8 @@ Hooks.once("setup", () => {
     initControlsUI();
     // Keep open Lock Manager windows up to date when locks change
     initLockManager();
+    // Close or update open "Edit locked value" windows when locks change
+    initLockValueEditor();
 });
 
 Hooks.once("ready", async () => {

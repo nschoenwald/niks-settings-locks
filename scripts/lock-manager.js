@@ -14,6 +14,7 @@ import {
 import { renderConflictBanner } from "./conflict-guard.js";
 import { formatBinding } from "./format.js";
 import { createLockIcon, getLockState, bindLockPicker, changeLockType } from "./lock-picker.js";
+import { openLockValueEditor } from "./lock-value-editor.js";
 
 /** Above this many changed rows, the Lock Manager re-renders instead of replacing rows one by one. */
 const MAX_ROWS_REFRESHED_IN_PLACE = 50;
@@ -807,19 +808,19 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
 
         wrapper.appendChild(badgeContainer);
 
-        // Player locks keep the GM's own bindings separate, so editing them in Configure Controls
-        // doesn't change the locked value. This button copies the GM's current bindings into the lock.
-        if (item.lockType === "player") {
-            const syncBtn = document.createElement("button");
-            syncBtn.type = "button";
-            syncBtn.classList.add("nsl-btn", "nsl-btn-sync-bindings");
-            syncBtn.innerHTML = `<i class="fa-solid fa-arrows-rotate"></i>`;
-            syncBtn.title = game.i18n.localize("NSL.Manager.UseMyBindings");
-            syncBtn.addEventListener("click", async (e) => {
+        // Locked bindings are edited with the key recorder, without changing your own bindings
+        if (isLocked) {
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.classList.add("nsl-btn", "nsl-btn-edit-bindings");
+            editBtn.innerHTML = `<i class="fa-solid fa-pen-to-square" inert></i>`;
+            editBtn.dataset.tooltip = game.i18n.localize("NSL.Picker.EditValue");
+            editBtn.setAttribute("aria-label", game.i18n.localize("NSL.Picker.EditValue"));
+            editBtn.addEventListener("click", (e) => {
                 e.preventDefault();
-                await this._onValueChange(item.lockKey, getEditableBindings(item.key));
+                openLockValueEditor(item.lockKey);
             });
-            wrapper.appendChild(syncBtn);
+            wrapper.appendChild(editBtn);
         }
 
         if (!isLocked) wrapper.classList.add("nsl-readonly");
