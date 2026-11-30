@@ -2,6 +2,10 @@
 
 All notable changes to Nik's Settings Locks are documented in this file.
 
+## [14.7.1] — 2026-11-30
+### Changed
+- **French translation**: 1 text whose English changed recently shows in English until its updated French has been reviewed.
+
 ## [14.7.0] — 2026-11-28
 ### Added
 - **API for other modules** — Other modules can read and change locks through `game.modules.get("niks-settings-locks").api`. See the README.

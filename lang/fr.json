@@ -89,7 +89,6 @@
       "FilterControls": "Contrôles",
       "HiddenSettingTag": "menu",
       "OrphanedTitle": "Verrous orphelins",
-      "OrphanedHint": "Ces verrous font référence à des paramètres ou à des contrôles qui ne sont plus enregistrés. Cela signifie généralement que le module a été désinstallé ou que le paramètre a été supprimé.",
       "OrphanedColumnKey": "Clé",
       "OrphanedRemove": "Supprimer ce verrou",
       "OrphanedRemoveAll": "Supprimer tous les orphelins",
