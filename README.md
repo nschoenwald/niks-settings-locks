@@ -1,5 +1,8 @@
 # Nik's Settings Locks
 
+[![Latest Downloads](https://img.shields.io/github/downloads/nschoenwald/niks-settings-locks/latest/module.zip?label=latest%20downloads)](https://github.com/nschoenwald/niks-settings-locks/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/nschoenwald/niks-settings-locks/module.zip?label=total%20downloads)](https://github.com/nschoenwald/niks-settings-locks/releases)
+
 A [FoundryVTT](https://foundryvtt.com/) module that lets the GM **suggest** or **lock** client settings and keybinding controls for all connected players.
 
 Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
