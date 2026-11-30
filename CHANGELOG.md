@@ -2,6 +2,10 @@
 
 All notable changes to Nik's Settings Locks are documented in this file.
 
+## [14.8.1] — 2026-11-30
+### Changed
+- **Foundry 14.371**: Verified with Foundry 14.371. Nothing else changes.
+
 ## [14.8.0] — 2026-11-30
 ### Added
 - **Edit locked value** — The lock picker of every locked setting or control has a new entry, **Edit locked value…**. It opens a small window where you set the value players get, without changing your own. Settings use the same input as in Configure Settings; controls get a key recorder, so you no longer need to change your own bindings first. For items locked for everyone, the new value applies to you too.
