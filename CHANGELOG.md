@@ -2,6 +2,10 @@
 
 All notable changes to Nik's Settings Locks are documented in this file.
 
+## [14.8.2] — 2026-12-06
+### Changed
+- **French translation**: 5 more strings reviewed by Kameleau. One text whose English changed recently shows in English until its updated French has been reviewed.
+
 ## [14.8.1] — 2026-11-30
 ### Changed
 - **Foundry 14.371**: Verified with Foundry 14.371. Nothing else changes.

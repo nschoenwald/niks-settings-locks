@@ -9,7 +9,6 @@
     },
     "LockHint": {
       "None": "Les joueurs peuvent le modifier librement.",
-      "Soft": "Les joueurs reçoivent votre valeur une fois et peuvent la modifier ensuite.",
       "Player": "Les joueurs restent sur la valeur verrouillée. Vous gardez la vôtre.",
       "Hard": "Tout le monde, vous compris, reste sur la valeur verrouillée."
     },
@@ -39,21 +38,7 @@
       "SoftLocksReenforcedOne": "{count} valeur suggérée renvoyée. Les joueurs connectés la reçoivent maintenant, les autres à leur prochaine connexion.",
       "SoftLocksReenforcedMany": "{count} valeurs suggérées renvoyées. Les joueurs connectés les reçoivent maintenant, les autres à leur prochaine connexion.",
       "NoSoftLocks": "Il n'y a aucune valeur suggérée à renvoyer.",
-      "SoftLocksUpdated": "{count} valeur(s) suggérée(s) mise(s) à jour pour les joueurs.",
-      "HardLocksUpdated": "{count} valeur(s) verrouillée(s) mise(s) à jour pour tous.",
       "NoActiveGM": "Un MJ doit être connecté pour enregistrer les modifications de verrous."
-    },
-    "Prompt": {
-      "SoftTitle": "Mettre à jour les valeurs suggérées ?",
-      "SoftDesc": "Vous avez modifié des paramètres ou des contrôles qui ont une valeur suggérée pour les joueurs. Les éléments cochés envoient votre nouvelle valeur aux joueurs. Les éléments non cochés ne changent que pour vous.",
-      "SoftCheckbox": "Suggérer la nouvelle valeur aux joueurs",
-      "SoftApply": "Appliquer",
-      "SoftDecline": "Seulement pour moi",
-      "HardTitle": "Modifier des valeurs verrouillées pour tous ?",
-      "HardDesc": "Vous avez modifié des paramètres ou des contrôles verrouillés pour tous, qui s'appliquent donc aussi à vous. Les éléments cochés mettent à jour la valeur verrouillée pour tous. Les éléments non cochés reviennent à la valeur verrouillée.",
-      "HardCheckbox": "Mettre à jour la valeur verrouillée pour tous",
-      "HardApply": "Appliquer",
-      "HardDecline": "Annuler mes modifications"
     },
     "Settings": {
       "OpenManager": "Ouvrir le gestionnaire de verrous",
@@ -89,10 +74,14 @@
       "FilterControls": "Contrôles",
       "HiddenSettingTag": "menu",
       "OrphanedTitle": "Verrous orphelins",
+      "OrphanedHint": "Ces verrous font référence à des paramètres ou contrôles qui ne sont pas enregistrés pour le moment : le module est désactivé ou désinstallé, ou le paramètre a été supprimé. Les verrous d'un module simplement désactivé refonctionnent dès que vous le réactivez.",
       "OrphanedColumnKey": "Clé",
       "OrphanedRemove": "Supprimer ce verrou",
       "OrphanedRemoveAll": "Supprimer tous les orphelins",
-      "UseMyBindings": "Utiliser mes liaisons actuelles comme liaisons verrouillées pour les joueurs",
+      "OrphanedRemoveAllConfirmOne": "Supprimer {count} verrou orphelin ? Cette action est irréversible.",
+      "OrphanedRemoveAllConfirmMany": "Supprimer les {count} verrous orphelins ? Cette action est irréversible.",
+      "OrphanedRemoveAllInactive": "{count} d'entre eux appartiennent à des modules simplement désactivés et fonctionneraient de nouveau une fois ces modules réactivés.",
+      "OrphanedInactiveTag": "Module désactivé",
       "InvalidJSON": "Valeur JSON invalide."
     },
     "Export": {
