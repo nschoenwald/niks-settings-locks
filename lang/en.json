@@ -40,6 +40,7 @@
       "SoftLocksReenforcedMany": "Re-sent {count} suggested values. Connected players get them now, others when they next log in.",
       "NoSoftLocks": "There are no suggested values to re-send.",
       "NoActiveGM": "A GM must be logged in to save lock changes.",
+      "SaveFailed": "Couldn't save the lock change: {error}",
       "SoftLockValueUpdated": "Updated the suggested value for players: {names}.",
       "HardLockValueUpdated": "Updated the value locked for everyone: {names}.",
       "PlayerLockValueUpdated": "Updated the value locked for players: {names}."

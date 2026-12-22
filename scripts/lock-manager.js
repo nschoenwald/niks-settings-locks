@@ -6,15 +6,16 @@
  * lock state, type-appropriate value editors, and bulk operations.
  */
 
-import {
-    MODULE_ID, KB_PREFIX, LOCKS_CHANGED_HOOK,
-    getLockMap, setLock, removeLock, setLockMap,
-    exportLocks, importLocks, reenforceSoftLocks, getEditableBindings
-} from "./lock-store.js";
+import { LOCKS_CHANGED_HOOK } from "./constants.js";
+import { getLockMap, setLockValue, removeLocks } from "./lock-store.js";
+import { getTarget, getAllTargets } from "./lock-targets.js";
+import { getLockState } from "./lock-states.js";
 import { renderConflictBanner } from "./conflict-guard.js";
 import { formatBinding } from "./format.js";
-import { createLockIcon, getLockState, bindLockPicker, changeLockType } from "./lock-picker.js";
+import { createLockIcon, bindLockPicker, changeLockType } from "./lock-picker.js";
+import { createLockToolbar } from "./lock-toolbar.js";
 import { openLockValueEditor } from "./lock-value-editor.js";
+import { createValueInput, readValueInput } from "./lock-value-input.js";
 
 /** Above this many changed rows, the Lock Manager re-renders instead of replacing rows one by one. */
 const MAX_ROWS_REFRESHED_IN_PLACE = 50;
@@ -65,16 +66,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
     /** @override */
     async _prepareContext() {
         const map = getLockMap();
-        const items = [];
-
-        for (const [key, config] of game.settings.settings.entries()) {
-            const item = this._buildSettingItem(key, config, map);
-            if (item) items.push(item);
-        }
-        for (const [actionKey, actionConfig] of game.keybindings.actions.entries()) {
-            const item = this._buildKeybindingItem(actionKey, actionConfig, map);
-            if (item) items.push(item);
-        }
+        const items = getAllTargets().map(target => this._buildItem(target, map));
 
         // Sort by module title, then item name
         items.sort((a, b) => {
@@ -84,33 +76,28 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         });
 
         // --- Find Orphaned Locks ---
-        // Locks whose setting/keybinding isn't registered (module turned off or uninstalled, setting removed)
+        // Locks whose setting/keybinding can't be locked right now (module turned off or uninstalled, setting removed)
         const knownLockKeys = new Set(items.map(i => i.lockKey));
         const orphaned = [];
         for (const [lockKey, lock] of Object.entries(map)) {
             if (knownLockKeys.has(lockKey)) continue;
 
-            const isKeybinding = lockKey.startsWith(KB_PREFIX);
-            const rawKey = isKeybinding ? lockKey.slice(KB_PREFIX.length) : lockKey;
-            const [namespace] = rawKey.split(".");
+            const { key, kind, namespace } = getTarget(lockKey);
             const module = game.modules.get(namespace);
-
             orphaned.push({
                 lockKey,
-                key: rawKey,
-                itemType: isKeybinding ? "keybinding" : "setting",
-                namespace,
+                key,
+                kind,
                 // Installed but turned off: the lock works again once the module is turned back on
                 moduleInactive: !!module && !module.active,
                 moduleTitle: module?.title ?? namespace,
-                lockType: lock.type,
-                effectiveValue: lock.value
+                lockType: lock.type
             });
         }
 
         orphaned.sort((a, b) => a.key.localeCompare(b.key));
 
-        return { items, orphaned, map };
+        return { items, orphaned };
     }
 
     /**
@@ -126,104 +113,24 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
     }
 
     /**
-     * Build the row data of a setting, or null if it can't be locked.
-     * @param {string} key
-     * @param {object} config  The setting's registration
-     * @param {object} map     The lock map
-     */
-    _buildSettingItem(key, config, map) {
-        if (config.scope !== "client" && config.scope !== "user") return null;
-
-        // Skip our own module's internal settings (e.g. lockMap storage)
-        const [namespace] = key.split(".");
-        if (namespace === MODULE_ID) return null;
-
-        const lock = map[key] ?? null;
-
-        let currentValue;
-        try {
-            currentValue = game.settings.get(config.namespace, config.key);
-        } catch {
-            currentValue = undefined;
-        }
-
-        const effectiveValue = lock ? lock.value : currentValue;
-        const fieldChoices = config.type instanceof foundry.data.fields.DataField ? config.type.choices : null;
-        const choices = config.choices ?? (typeof fieldChoices === "function" ? fieldChoices() : fieldChoices) ?? null;
-
-        return {
-            key,
-            lockKey: key,
-            itemType: "setting",
-            namespace,
-            moduleTitle: this._moduleTitle(namespace),
-            name: config.name ? game.i18n.localize(config.name) : key,
-            hint: config.hint ? game.i18n.localize(config.hint) : "",
-            lockType: lock?.type ?? "none",
-            effectiveValue,
-            currentValue,
-            meta: {
-                type: _resolveType(config.type),
-                choices,
-                range: config.range ?? null,
-                filePicker: config.filePicker ?? false,
-                isColor: _isColorType(config.type, effectiveValue)
-            },
-            requiresReload: !!config.requiresReload,
-            isHidden: config.config === false
-        };
-    }
-
-    /**
-     * Build the row data of a keybinding action, or null if it can't be locked.
-     * @param {string} actionKey
-     * @param {object} actionConfig  The action's registration
-     * @param {object} map           The lock map
-     */
-    _buildKeybindingItem(actionKey, actionConfig, map) {
-        // Skip uneditable-only keybindings
-        if (actionConfig.editable?.length === 0 && actionConfig.uneditable?.length > 0) return null;
-
-        const lockKey = `${KB_PREFIX}${actionKey}`;
-        const lock = map[lockKey] ?? null;
-        const [namespace] = actionKey.split(".");
-
-        let currentValue;
-        try {
-            currentValue = getEditableBindings(actionKey);
-        } catch {
-            currentValue = [];
-        }
-
-        return {
-            key: actionKey,
-            lockKey,
-            itemType: "keybinding",
-            namespace,
-            moduleTitle: this._moduleTitle(namespace),
-            name: actionConfig.name ? game.i18n.localize(actionConfig.name) : actionKey,
-            hint: actionConfig.hint ? game.i18n.localize(actionConfig.hint) : "",
-            lockType: lock?.type ?? "none",
-            effectiveValue: lock ? lock.value : currentValue,
-            currentValue,
-            meta: { type: "Keybinding" },
-            requiresReload: false
-        };
-    }
-
-    /**
-     * Build the row data for a lock key, or null if it isn't a lockable setting or keybinding.
-     * @param {string} lockKey
+     * Build the row data of a setting or keybinding.
+     * @param {import("./lock-targets.js").SettingTarget|import("./lock-targets.js").KeybindingTarget} target
      * @param {object} map  The lock map
      */
-    _buildItem(lockKey, map) {
-        if (lockKey.startsWith(KB_PREFIX)) {
-            const actionKey = lockKey.slice(KB_PREFIX.length);
-            const actionConfig = game.keybindings.actions.get(actionKey);
-            return actionConfig ? this._buildKeybindingItem(actionKey, actionConfig, map) : null;
-        }
-        const config = game.settings.settings.get(lockKey);
-        return config ? this._buildSettingItem(lockKey, config, map) : null;
+    _buildItem(target, map) {
+        const lock = map[target.lockKey] ?? null;
+        return {
+            target,
+            lockKey: target.lockKey,
+            kind: target.kind,
+            moduleTitle: this._moduleTitle(target.namespace),
+            name: target.name,
+            hint: target.hint,
+            lockType: lock?.type ?? null,
+            // The locked value, or your own for unlocked items
+            value: lock ? lock.value : target.readPlain(),
+            isHidden: target.isHidden
+        };
     }
 
     /**
@@ -244,11 +151,21 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
                 if (map[key] || row) return this.render();
                 continue;
             }
-            const item = this._buildItem(key, map);
-            if (!item) return this.render();
-            replacements.push([row, item]);
+            const target = getTarget(key);
+            if (!target.lockable) return this.render();
+            replacements.push([row, this._buildItem(target, map)]);
         }
-        for (const [row, item] of replacements) row.replaceWith(this._buildRow(item));
+        for (const [row, item] of replacements) {
+            // Keep the keyboard focus on the same control of the row
+            const hadFocus = row.contains(document.activeElement);
+            const wasOnLock = hadFocus && !!document.activeElement.closest(".nsl-col-lock");
+            const newRow = this._buildRow(item);
+            row.replaceWith(newRow);
+            if (!hadFocus) continue;
+            const valueControl = newRow.querySelector(".nsl-col-value :is(input, select, textarea, button)");
+            const control = (wasOnLock ? null : valueControl) ?? newRow.querySelector(".nsl-lock-control");
+            control.focus({ preventScroll: true });
+        }
 
         const filterInput = this.element.querySelector(".nsl-filter-input");
         this._applyFilter(this.element, filterInput?.value ?? "");
@@ -313,53 +230,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
 
         toolbar.append(filterInput, typeFilter, showLockedCheckbox, showHiddenCheckbox);
 
-        // --- Button bar ---
-        const btnBar = document.createElement("div");
-        btnBar.classList.add("nsl-manager-buttons");
-
-        const exportBtn = document.createElement("button");
-        exportBtn.type = "button";
-        exportBtn.classList.add("nsl-btn");
-        exportBtn.innerHTML = `<i class="fa-solid fa-file-export"></i> ${game.i18n.localize("NSL.Manager.ExportButton")}`;
-        exportBtn.addEventListener("click", () => exportLocks());
-
-        const importBtn = document.createElement("button");
-        importBtn.type = "button";
-        importBtn.classList.add("nsl-btn");
-        importBtn.innerHTML = `<i class="fa-solid fa-file-import"></i> ${game.i18n.localize("NSL.Manager.ImportButton")}`;
-        // Lock map changes refresh this window through LOCKS_CHANGED_HOOK (see initLockManager)
-        importBtn.addEventListener("click", () => importLocks());
-
-        const clearBtn = document.createElement("button");
-        clearBtn.type = "button";
-        clearBtn.classList.add("nsl-btn", "nsl-btn-danger");
-        clearBtn.innerHTML = `<i class="fa-solid fa-trash"></i> ${game.i18n.localize("NSL.Manager.ClearAllButton")}`;
-        clearBtn.addEventListener("click", async () => {
-            const confirmed = await foundry.applications.api.DialogV2.confirm({
-                window: { title: game.i18n.localize("NSL.Manager.ClearAllButton") },
-                content: `<p>${game.i18n.localize("NSL.Manager.ClearAllConfirm")}</p>`,
-                defaultYes: false
-            });
-            if (!confirmed) return;
-            await setLockMap({});
-        });
-
-        const reenforceBtn = document.createElement("button");
-        reenforceBtn.type = "button";
-        reenforceBtn.classList.add("nsl-btn");
-        reenforceBtn.innerHTML = `<i class="fa-solid fa-rotate"></i> ${game.i18n.localize("NSL.Manager.ReenforceButton")}`;
-        reenforceBtn.addEventListener("click", async () => {
-            const count = await reenforceSoftLocks();
-            if (count > 0) {
-                const reenforceKey = count === 1 ? "NSL.Notifications.SoftLocksReenforcedOne" : "NSL.Notifications.SoftLocksReenforcedMany";
-                ui.notifications.info(game.i18n.format(reenforceKey, { count }));
-            } else {
-                ui.notifications.warn(game.i18n.localize("NSL.Notifications.NoSoftLocks"));
-            }
-        });
-
-        btnBar.append(exportBtn, importBtn, reenforceBtn, clearBtn);
-        toolbar.append(btnBar);
+        toolbar.append(createLockToolbar("nsl-manager-buttons"));
 
         container.appendChild(toolbar);
 
@@ -436,11 +307,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
                     defaultYes: false
                 });
                 if (!confirmed) return;
-                const map = getLockMap();
-                for (const o of orphaned) {
-                    delete map[o.lockKey];
-                }
-                await setLockMap(map);
+                await removeLocks(orphaned.map(o => o.lockKey));
             });
             orphanHeader.appendChild(removeAllBtn);
 
@@ -467,8 +334,8 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
                 const typeCell = document.createElement("td");
                 typeCell.classList.add("nsl-col-type");
                 const typeBadge = document.createElement("span");
-                typeBadge.classList.add("nsl-type-badge", `nsl-type-${o.itemType}`);
-                typeBadge.innerHTML = o.itemType === "keybinding"
+                typeBadge.classList.add("nsl-type-badge", `nsl-type-${o.kind}`);
+                typeBadge.innerHTML = o.kind === "keybinding"
                     ? `<i class="fa-solid fa-keyboard"></i>`
                     : `<i class="fa-solid fa-gear"></i>`;
                 typeCell.appendChild(typeBadge);
@@ -516,7 +383,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
                 deleteBtn.classList.add("nsl-btn", "nsl-btn-danger", "nsl-orphan-delete");
                 deleteBtn.innerHTML = `<i class="fa-solid fa-xmark"></i>`;
                 deleteBtn.title = game.i18n.localize("NSL.Manager.OrphanedRemove");
-                deleteBtn.addEventListener("click", () => removeLock(o.lockKey));
+                deleteBtn.addEventListener("click", () => removeLocks([o.lockKey]));
                 actionCell.appendChild(deleteBtn);
                 row.appendChild(actionCell);
 
@@ -590,18 +457,16 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         const row = document.createElement("tr");
         row.classList.add("nsl-manager-row");
         row.dataset.lockKey = item.lockKey;
-        row.dataset.lockType = item.lockType;
-        row.dataset.itemType = item.itemType;
+        row.dataset.lockType = item.lockType ?? "none";
+        row.dataset.itemType = item.kind;
         row.dataset.isHidden = item.isHidden ? "true" : "false";
 
         // Search matches the internal type and the shown name (e.g. "soft", "suggested value")
-        const lockStateText = `${item.lockType === "none" ? "unlocked" : `locked ${item.lockType}`} ${game.i18n.localize(getLockState(item.lockType === "none" ? null : item.lockType).label)}`;
+        const lockStateText = `${item.lockType ? `locked ${item.lockType}` : "unlocked"} ${game.i18n.localize(getLockState(item.lockType).label)}`;
         const searchCorpus = [
             item.name,
             item.moduleTitle,
-            item.key,
             item.lockKey,
-            item.namespace,
             item.hint,
             lockStateText,
             item.isHidden ? "hidden menu" : ""
@@ -612,7 +477,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         // --- Lock control cell ---
         const lockCell = document.createElement("td");
         lockCell.classList.add("nsl-col-lock");
-        const lockBtn = createLockIcon(item.lockKey, item.lockType === "none" ? null : { type: item.lockType }, true, "nsl-lock-control");
+        const lockBtn = createLockIcon(item.lockKey, item.lockType ? { type: item.lockType } : null, true, "nsl-lock-control");
         lockCell.appendChild(lockBtn);
         row.appendChild(lockCell);
 
@@ -620,8 +485,8 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         const typeCell = document.createElement("td");
         typeCell.classList.add("nsl-col-type");
         const typeBadge = document.createElement("span");
-        typeBadge.classList.add("nsl-type-badge", `nsl-type-${item.itemType}`);
-        if (item.itemType === "keybinding") {
+        typeBadge.classList.add("nsl-type-badge", `nsl-type-${item.kind}`);
+        if (item.kind === "keybinding") {
             typeBadge.innerHTML = `<i class="fa-solid fa-keyboard"></i>`;
             typeBadge.title = game.i18n.localize("NSL.Manager.TypeControl");
         } else {
@@ -662,133 +527,55 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         const valCell = document.createElement("td");
         valCell.classList.add("nsl-col-value");
 
-        const isLocked = item.lockType !== "none";
-        const inputEl = item.itemType === "keybinding"
-            ? this._buildKeybindingDisplay(item, isLocked)
-            : this._buildValueInput(item, isLocked);
-        valCell.appendChild(inputEl);
+        if (item.kind === "keybinding") valCell.append(this._buildKeybindingDisplay(item));
+        else if (item.lockType) valCell.append(this._buildValueForm(item));
+        else valCell.append(this._buildValueText(item));
         row.appendChild(valCell);
 
         return row;
     }
 
     // -----------------------------------------------------------------------
-    //  Value Input Builder (Settings)
+    //  Setting Values
     // -----------------------------------------------------------------------
 
-    _buildValueInput(item, isLocked) {
-        const { meta, effectiveValue, lockKey } = item;
-        const wrapper = document.createElement("div");
-        wrapper.classList.add("nsl-value-control");
+    /**
+     * Your own value of an unlocked setting, as text.
+     */
+    _buildValueText(item) {
+        const text = document.createElement("span");
+        text.classList.add("nsl-value-text", "nsl-readonly");
+        text.textContent = item.target.format(item.value);
+        return text;
+    }
 
-        let input;
-
-        // --- Choices dropdown ---
-        if (meta.choices) {
-            input = document.createElement("select");
-            input.classList.add("nsl-value-input");
-            for (const [optValue, optLabel] of Object.entries(meta.choices)) {
-                const option = document.createElement("option");
-                option.value = optValue;
-                option.textContent = game.i18n.localize(optLabel);
-                if (String(effectiveValue) === String(optValue)) option.selected = true;
-                input.appendChild(option);
-            }
-            // Option values are strings; store numbers as numbers so the lock matches the setting's value
-            input.addEventListener("change", () => {
-                this._onValueChange(lockKey, meta.type === "Number" ? Number(input.value) : input.value);
-            });
-        }
-
-        // --- Boolean checkbox ---
-        else if (meta.type === "Boolean") {
-            input = document.createElement("input");
-            input.type = "checkbox";
-            input.classList.add("nsl-value-input", "nsl-value-checkbox");
-            input.checked = !!effectiveValue;
-            input.addEventListener("change", () => this._onValueChange(lockKey, input.checked));
-        }
-
-        // --- Number with range ---
-        else if (meta.type === "Number" && meta.range) {
-            const rangeWrapper = document.createElement("div");
-            rangeWrapper.classList.add("nsl-range-wrapper");
-            const rangeInput = document.createElement("input");
-            rangeInput.type = "range";
-            rangeInput.classList.add("nsl-value-input", "nsl-value-range");
-            rangeInput.min = meta.range.min ?? 0;
-            rangeInput.max = meta.range.max ?? 100;
-            rangeInput.step = meta.range.step ?? 1;
-            rangeInput.value = effectiveValue ?? 0;
-            const numberDisplay = document.createElement("span");
-            numberDisplay.classList.add("nsl-range-value");
-            numberDisplay.textContent = effectiveValue ?? 0;
-            rangeInput.addEventListener("input", () => { numberDisplay.textContent = rangeInput.value; });
-            rangeInput.addEventListener("change", () => { this._onValueChange(lockKey, Number(rangeInput.value)); });
-            rangeWrapper.append(rangeInput, numberDisplay);
-            input = rangeWrapper;
-        }
-
-        // --- Number (plain) ---
-        else if (meta.type === "Number") {
-            input = document.createElement("input");
-            input.type = "number";
-            input.classList.add("nsl-value-input");
-            input.value = effectiveValue ?? 0;
-            input.addEventListener("change", () => this._onValueChange(lockKey, Number(input.value)));
-        }
-
-        // --- Color ---
-        else if (meta.isColor) {
-            input = document.createElement("input");
-            input.type = "color";
-            input.classList.add("nsl-value-input", "nsl-value-color");
-            input.value = effectiveValue || "#000000";
-            input.addEventListener("change", () => this._onValueChange(lockKey, input.value));
-        }
-
-        // --- Object / Array (show as JSON) ---
-        else if (meta.type === "Object" || meta.type === "Array") {
-            input = document.createElement("textarea");
-            input.classList.add("nsl-value-input", "nsl-value-json");
-            input.rows = 2;
-            try {
-                input.value = JSON.stringify(effectiveValue, null, 2);
-            } catch {
-                input.value = String(effectiveValue);
-            }
-            input.addEventListener("change", () => {
-                try {
-                    this._onValueChange(lockKey, JSON.parse(input.value));
-                } catch {
-                    ui.notifications.warn(game.i18n.localize("NSL.Manager.InvalidJSON"));
-                }
-            });
-        }
-
-        // --- String (default) ---
-        else {
-            input = document.createElement("input");
-            input.type = "text";
-            input.classList.add("nsl-value-input");
-            input.value = effectiveValue ?? "";
-            input.addEventListener("change", () => this._onValueChange(lockKey, input.value));
-        }
-
-        if (!isLocked) _setReadOnly(input);
-        wrapper.appendChild(input);
-        return wrapper;
+    /**
+     * The input for a locked setting's value; changes are saved right away.
+     */
+    _buildValueForm(item) {
+        const form = document.createElement("form");
+        form.classList.add("nsl-value-control");
+        form.autocomplete = "off";
+        const input = createValueInput(item.target, item.value);
+        input.classList.add("nsl-value-input");
+        input.setAttribute("aria-label", item.name);
+        if (input.dataset.nslJson) input.rows = 2;
+        form.append(input);
+        // Enter submits the form; the input's change event has already saved the value then
+        form.addEventListener("submit", event => event.preventDefault());
+        form.addEventListener("change", () => this._onValueChange(item.target, form));
+        return form;
     }
 
     // -----------------------------------------------------------------------
     //  Keybinding Value Display
     // -----------------------------------------------------------------------
 
-    _buildKeybindingDisplay(item, isLocked) {
+    _buildKeybindingDisplay(item) {
         const wrapper = document.createElement("div");
         wrapper.classList.add("nsl-value-control", "nsl-keybinding-value");
 
-        const bindings = item.effectiveValue;
+        const bindings = item.value;
         const badgeContainer = document.createElement("div");
         badgeContainer.classList.add("nsl-keybinding-badges");
 
@@ -809,7 +596,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         wrapper.appendChild(badgeContainer);
 
         // Locked bindings are edited with the key recorder, without changing your own bindings
-        if (isLocked) {
+        if (item.lockType) {
             const editBtn = document.createElement("button");
             editBtn.type = "button";
             editBtn.classList.add("nsl-btn", "nsl-btn-edit-bindings");
@@ -822,8 +609,7 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
             });
             wrapper.appendChild(editBtn);
         }
-
-        if (!isLocked) wrapper.classList.add("nsl-readonly");
+        else wrapper.classList.add("nsl-readonly");
 
         return wrapper;
     }
@@ -832,11 +618,24 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
     //  Value Change Handler
     // -----------------------------------------------------------------------
 
-    async _onValueChange(lockKey, newValue) {
-        const lock = getLockMap()[lockKey];
-        if (!lock) return;
-        // Every client applies the saved lock map; only "Locked for everyone" also changes the manager's own value
-        await setLock(lockKey, lock.type, newValue);
+    /**
+     * Save a changed value. Every client applies the saved locks; only "Locked for everyone" also changes the
+     * manager's own value.
+     */
+    async _onValueChange(target, form) {
+        const { value, error } = readValueInput(target, form);
+        if (error) {
+            ui.notifications.warn(error);
+            // Keep unfinished JSON, so it can be corrected
+            if (!form.elements.namedItem("value")?.dataset?.nslJson) this.refreshRows(new Set([target.lockKey]));
+            return;
+        }
+        try {
+            await setLockValue(target.lockKey, value);
+        } catch {
+            // The user was told; show the value that is still locked
+            this.refreshRows(new Set([target.lockKey]));
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -921,69 +720,5 @@ export class LockManagerApp extends foundry.applications.api.ApplicationV2 {
         } finally {
             this._lockChangeInProgress = false;
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-//  Helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve a Foundry setting type to a simple string.
- * Handles V14 DataField types alongside classic constructor types.
- */
-function _resolveType(type) {
-    if (!type) return "String";
-
-    // Classic constructor types
-    if (type === Boolean || type?.name === "Boolean") return "Boolean";
-    if (type === Number || type?.name === "Number") return "Number";
-    if (type === String || type?.name === "String") return "String";
-    if (type === Object || type?.name === "Object") return "Object";
-    if (type === Array || type?.name === "Array") return "Array";
-
-    // DataModel classes are stored as objects: edit them as JSON
-    if (typeof type === "function" && type.prototype instanceof foundry.abstract.DataModel) return "Object";
-
-    // V14 DataField types
-    const fields = foundry.data.fields;
-    if (type instanceof fields.BooleanField) return "Boolean";
-    if (type instanceof fields.NumberField) return "Number";
-    if (type instanceof fields.StringField) return "String";
-    if (type instanceof fields.ObjectField || type instanceof fields.SchemaField) return "Object";
-    if (type instanceof fields.ArrayField) return "Array";
-
-    return "String";
-}
-
-/**
- * Check if a setting type or value represents a CSS color.
- */
-function _isColorType(type, value) {
-    try {
-        if (type === foundry.data.fields.ColorField) return true;
-        if (type instanceof foundry.data.fields.ColorField) return true;
-    } catch { /* ignore */ }
-    if (typeof type === "function" && type.name === "Color") return true;
-    return _looksLikeColor(value);
-}
-
-function _looksLikeColor(value) {
-    if (typeof value !== "string") return false;
-    return /^#[0-9a-fA-F]{6,8}$/.test(value);
-}
-
-
-/**
- * Make a value editor read-only (for unlocked items).
- * @param {HTMLElement} el  An input, select or textarea, or a wrapper containing them
- */
-function _setReadOnly(el) {
-    const inputs = el.querySelectorAll("input, select, textarea");
-    for (const target of inputs.length > 0 ? inputs : [el]) {
-        target.classList.add("nsl-readonly");
-        // Selects, checkboxes and ranges ignore readOnly
-        if (target.tagName === "SELECT" || target.type === "checkbox" || target.type === "range") target.disabled = true;
-        else target.readOnly = true;
     }
 }

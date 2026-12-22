@@ -11,7 +11,7 @@ Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
 
 ## Compatibility
 
-- **Foundry VTT**: V14+
+- **Foundry VTT**: V14 (14.371 or newer)
 - **System**: System-agnostic (works with any game system)
 - **Dependency**: Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper)
 
@@ -26,8 +26,8 @@ Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
 - **Conflict Guard** 🛡️ — Detects when Carolingian UI's generic settings lock is turned on and shows GMs a banner with a one-click button to turn it off. While the banner is shown, Carolingian's duplicate lock icons are hidden for the GM (players still see them, since Carolingian keeps enforcing its locks until it's turned off).
 - **Settings Support** — Lock any client/user scoped setting from any module, system, or core — including settings managed through sub-menus (e.g. core interface settings, AV configuration).
 - **Controls Support** — Lock keybinding (control) configurations, ensuring consistent hotkeys across all clients.
-- **Inline Lock Icons** — Lock icons appear next to every lockable item in both the Configure Settings and Configure Controls windows. Locked fields can't be changed with the mouse or the keyboard, and Foundry's **Reset Defaults** button leaves them alone.
-- **Lock Manager** — A dedicated management window with a filterable table of all lockable settings and controls, type-appropriate value editors, keybinding display, type filter buttons (All / Settings / Controls), and quick toggles to filter for locked or hidden settings. Settings that store structured data are edited as JSON. When locks change, only the affected rows update, so your scroll position and other edits are kept.
+- **Inline Lock Icons** — Lock icons appear next to every lockable item in both the Configure Settings and Configure Controls windows. Locked fields can't be changed with the mouse or the keyboard, and Foundry's **Reset Defaults** buttons in both windows leave them alone.
+- **Lock Manager** — A dedicated management window with a filterable table of all lockable settings and controls. Locked settings can be edited right in the table with the same inputs as in Configure Settings, unlocked ones show your own value. It has a keybinding display, type filter buttons (All / Settings / Controls), and quick toggles to filter for locked or hidden settings. Settings that store structured data are edited as JSON. Values that don't fit a setting are refused with a message. When locks change, only the affected rows update, so your scroll position, keyboard focus and other edits are kept.
 - **Edit Locked Value** — Choose **Edit locked value…** in the lock picker of any locked item to change the value players get without touching your own. Settings use the same input as Configure Settings (structured values as JSON), controls get a key recorder. Only for **Locked for everyone** does the new value also apply to you.
 - **Your changes follow** — When you change your own value of an item with a suggested value or one locked for everyone (for example in a settings sub-menu), the lock takes your new value right away and players get it. A notification names the items that were updated. Saving Configure Settings without changing a locked item changes nothing.
 - **Re-send Suggested Values** — Send all suggested values to players again, even to players who changed them. Connected players get them right away, others on their next login.
@@ -48,15 +48,15 @@ Requires [libWrapper](https://foundryvtt.com/packages/lib-wrapper).
 | Input disabled | No | Yes (players only) | Yes (everyone) |
 | Changing the locked value | **Edit locked value…** (your own value stays), or change your own value | **Edit locked value…** or the Lock Manager (your own value stays) | **Edit locked value…**, or change the value in a sub-menu |
 
-Locking an unlocked item uses your current value. Changing an existing lock to another option keeps its locked value; switching to **Locked for everyone** applies that value to you as well.
+Locking an unlocked item uses your current value. In Configure Settings that's the value shown in the window, even if you haven't saved it yet; in Configure Controls it's the saved keys. Changing an existing lock to another option keeps its locked value; switching to **Locked for everyone** applies that value to you as well.
 
-**Several worlds on one server:** Foundry saves client settings and controls in the browser, so every world on the same server shares them. If two worlds lock the same item to different values, each world sets its own value again whenever it's loaded. Suggested values are tracked per world, so each world's suggested values reach players once.
+**Several worlds on one server:** Foundry saves client settings and controls in the browser, so every world on the same server shares them. If two worlds lock the same item to different values, each world sets its own value again whenever it's loaded. Suggested values are tracked per world, so each world's suggested values reach players once. For settings Foundry saves with the user instead of the browser, that holds on every device a player uses.
 
 ### Who can manage locks
 
 Two settings control who can manage locks:
 
-- **Minimum Role for Lock Management** — Game Master (default), Assistant GM or Trusted Player. Trusted Players can't save world settings themselves, so their changes are saved through a logged-in GM — a GM must be online for them to change locks.
+- **Minimum Role for Lock Management** — Game Master (default), Assistant GM or Trusted Player. Trusted Players can't save world settings themselves, so their changes are saved through a logged-in GM — a GM must be online for them to change locks. When several people change locks at the same moment, all changes are kept, and a message tells you if a change couldn't be saved.
 - **Allow Users Who Can Modify Settings** (on by default) — anyone with Foundry's *Modify Configuration Settings* permission can also manage locks, whatever their role. Assistant GMs have this permission by default.
 
 Lock managers aren't affected by suggested values or player locks (only by "Locked for everyone"). If you grant *Modify Configuration Settings* to regular players, turn the second setting off so locks still apply to them.
@@ -75,7 +75,7 @@ Players see the icon only on items that have a suggested value or are locked; ho
 ### Lock Manager
 1. Open **Settings → Module Settings → Nik's Settings Locks → Open Lock Manager**
 2. Browse, filter, and manage locks for all settings and controls in one place
-3. Settings show type-appropriate input controls; keybindings show key combo badges with a button to edit the locked bindings
+3. Locked settings show an input for the value players get, unlocked ones your own value; keybindings show key combo badges with a button to edit the locked bindings
 4. Use the toolbar buttons to export, import, re-send suggested values, or clear all locks
 
 ### Re-sending Suggested Values
@@ -91,7 +91,7 @@ Other modules can read and change locks through `game.modules.get("niks-settings
 | `KB_PREFIX` | `"kb:"`, the prefix of keybinding lock keys (`"kb:namespace.action"`); settings use `"namespace.key"` |
 | `canManageLocks()` / `canUserManageLocks(user)` | Whether the current / a given user may manage locks |
 | `getLock(lockKey)` / `getLockMap()` | `{type, value, rev}` of one lock (or `null`), or all locks |
-| `changeLockType(lockKey, type)` | Lock with `"soft"`, `"hard"` or `"player"`, or unlock with `null`. Uses the current value when locking an unlocked item. Works for lock managers who can't save world settings (Trusted Players) too, through a logged-in GM. Resolves to whether the lock changed. |
+| `changeLockType(lockKey, type)` | Lock with `"soft"`, `"hard"` or `"player"`, or unlock with `null`. Uses the current value when locking an unlocked item. Items that can't be locked (world settings, unknown keys) are refused. Works for lock managers who can't save world settings (Trusted Players) too, through a logged-in GM. Resolves to whether the lock changed. |
 | `LOCKS_CHANGED_HOOK` | Hook fired on every client after the locks changed and were applied: `(changedKeys, lockKeys)`, the keys whose values changed on this client and the keys whose locks changed |
 
 ## Dependencies

@@ -8,13 +8,14 @@
  * Only "Locked for everyone" also changes your own value, because that lock binds you too.
  */
 
-import { MODULE_ID, KB_PREFIX, LOCKS_CHANGED_HOOK, getLock, setLock, getEditableBindings } from "./lock-store.js";
-import { formatBinding, formatValue, lockDisplayName } from "./format.js";
+import { KB_PREFIX, LOCKS_CHANGED_HOOK } from "./constants.js";
+import { getLock, setLockValue } from "./lock-store.js";
+import { getTarget, plainEquals } from "./lock-targets.js";
+import { getLockState } from "./lock-states.js";
+import { createValueInput, readValueInput } from "./lock-value-input.js";
+import { formatBinding } from "./format.js";
 
-/** Lock type → the icon of its lock state (same as the lock picker). */
-const TYPE_ICONS = { soft: "fa-solid fa-thumbtack", player: "fa-solid fa-user-lock", hard: "fa-solid fa-lock" };
-
-/** Lock type → the suffix of its NSL.LockType.* / NSL.Editor.Desc* keys. */
+/** Lock type → the suffix of its NSL.Editor.Desc* key. */
 const TYPE_KEYS = { soft: "Soft", player: "Player", hard: "Hard" };
 
 /**
@@ -29,13 +30,12 @@ export function initLockValueEditor() {
 }
 
 /**
- * Whether a lock key belongs to a registered setting or keybinding, so its value can be edited.
+ * Whether a lock key belongs to a registered setting or keybinding that can be locked, so its value can be edited.
  * @param {string} lockKey
  * @returns {boolean}
  */
 export function canEditLockValue(lockKey) {
-    if (lockKey.startsWith(KB_PREFIX)) return game.keybindings.actions.has(lockKey.slice(KB_PREFIX.length));
-    return game.settings.settings.has(lockKey);
+    return getTarget(lockKey).lockable;
 }
 
 /**
@@ -85,6 +85,9 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
     /** @type {string} */
     lockKey;
 
+    /** The handler of the locked item. */
+    #target;
+
     /** Whether this edits a keybinding (controls) instead of a setting. */
     #isKeybinding;
 
@@ -101,6 +104,7 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
     constructor(lockKey, options = {}) {
         super(foundry.utils.mergeObject({ id: LockValueEditor.idFor(lockKey) }, options));
         this.lockKey = lockKey;
+        this.#target = getTarget(lockKey);
         this.#isKeybinding = lockKey.startsWith(KB_PREFIX);
         const value = foundry.utils.deepClone(getLock(lockKey)?.value);
         if (this.#isKeybinding) this.#bindings = _toBindingRows(value);
@@ -109,12 +113,7 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
 
     /** @override */
     get title() {
-        return game.i18n.format("NSL.Editor.Title", { name: lockDisplayName(this.lockKey) });
-    }
-
-    /** The action key of a keybinding lock ("namespace.action"). */
-    get #actionKey() {
-        return this.lockKey.slice(KB_PREFIX.length);
+        return game.i18n.format("NSL.Editor.Title", { name: this.#target.name });
     }
 
     // -----------------------------------------------------------------------
@@ -125,14 +124,15 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
     async _renderHTML() {
         const lock = getLock(this.lockKey);
         const type = lock?.type ?? "player";
+        const state = getLockState(type);
         const root = document.createElement("div");
         root.classList.add("nsl-value-editor-body");
 
         // What the lock does with this value
         const desc = document.createElement("p");
-        desc.classList.add("nsl-value-editor-desc", `nsl-${type}`);
-        desc.innerHTML = `<i class="${TYPE_ICONS[type]}" inert></i> <strong></strong> <span></span>`;
-        desc.querySelector("strong").textContent = game.i18n.localize(`NSL.LockType.${TYPE_KEYS[type]}`);
+        desc.classList.add("nsl-value-editor-desc", state.cssClass);
+        desc.innerHTML = `<i class="${state.icon}" inert></i> <strong></strong> <span></span>`;
+        desc.querySelector("strong").textContent = game.i18n.localize(state.label);
         desc.querySelector("span").textContent = game.i18n.localize(`NSL.Editor.Desc${TYPE_KEYS[type]}`);
         root.append(desc);
 
@@ -143,7 +143,7 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
         if (type !== "hard") {
             const own = document.createElement("p");
             own.classList.add("hint", "nsl-value-editor-own");
-            own.textContent = game.i18n.format("NSL.Editor.YourValue", { value: formatValue(this.#ownValue(), this.#isKeybinding) });
+            own.textContent = game.i18n.format("NSL.Editor.YourValue", { value: this.#target.format(this.#target.readPlain()) });
             root.append(own);
         }
 
@@ -173,10 +173,10 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
     _configureRenderOptions(options) {
         super._configureRenderOptions(options);
         // The window icon follows the lock type
-        const icon = TYPE_ICONS[getLock(this.lockKey)?.type];
-        if (icon && this.hasFrame) {
+        const type = getLock(this.lockKey)?.type;
+        if (type && this.hasFrame) {
             options.window ??= {};
-            options.window.icon = icon;
+            options.window.icon = getLockState(type).icon;
         }
     }
 
@@ -186,44 +186,14 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
     }
 
     /**
-     * The input for a setting's value: the same field Configure Settings renders, or JSON for structured values.
+     * The input for a setting's value.
      * @returns {HTMLElement}
      */
     #buildSettingInput() {
-        const config = game.settings.settings.get(this.lockKey);
-        const { field, folder, json } = _settingField(config);
-        const label = config.name ? game.i18n.localize(config.name) : this.lockKey;
-        const hint = config.hint ? game.i18n.localize(config.hint) : "";
-
-        if (!json) {
-            try {
-                const inputConfig = { name: "value", value: this.#draft, localize: true };
-                if (config.type instanceof foundry.data.fields.DataField && config.input) inputConfig.input = config.input;
-                let input;
-                if (folder) {
-                    input = foundry.applications.elements.HTMLFilePickerElement.create({ name: "value", type: "folder", value: this.#draft ?? "" });
-                } else {
-                    input = field.toInput(inputConfig);
-                }
-                return foundry.applications.fields.createFormGroup({ label, hint, input, stacked: _isStacked(input), rootId: this.id });
-            } catch (err) {
-                // Fields without their own input fall back to JSON
-                console.debug(`${MODULE_ID} | No input for ${this.lockKey}, editing it as JSON:`, err);
-            }
-        }
-
-        const textarea = document.createElement("textarea");
-        textarea.name = "value";
-        textarea.classList.add("nsl-value-editor-json");
-        textarea.rows = 6;
-        textarea.id = `${this.id}-value`;
-        textarea.dataset.nslJson = "true";
-        try {
-            textarea.value = JSON.stringify(this.#draft, null, 2) ?? "";
-        } catch {
-            textarea.value = String(this.#draft ?? "");
-        }
-        return foundry.applications.fields.createFormGroup({ label, hint, input: textarea, stacked: true });
+        const { name, hint } = this.#target;
+        const input = createValueInput(this.#target, this.#draft);
+        if (input.dataset.nslJson) input.rows = 6;
+        return foundry.applications.fields.createFormGroup({ label: name, hint, input, stacked: _isStacked(input), rootId: this.id });
     }
 
     /**
@@ -231,19 +201,18 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
      * @returns {HTMLElement}
      */
     #buildKeybindingEditor() {
-        const actionConfig = game.keybindings.actions.get(this.#actionKey);
-        const group = document.createElement("div");
+                const group = document.createElement("div");
         group.classList.add("form-group", "stacked", "nsl-kb-editor");
 
         const label = document.createElement("label");
-        label.textContent = lockDisplayName(this.lockKey);
+        label.textContent = this.#target.name;
         group.append(label);
 
         const fields = document.createElement("div");
         fields.classList.add("form-fields", "nsl-kb-fields");
 
         // Bindings the action always has; a lock can't change them
-        const uneditable = actionConfig?.uneditable ?? [];
+        const uneditable = this.#target.config?.uneditable ?? [];
         if (uneditable.length) {
             const fixed = document.createElement("div");
             fixed.classList.add("nsl-kb-fixed");
@@ -357,31 +326,17 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
     // -----------------------------------------------------------------------
 
     /**
-     * This client's own value of the item.
-     * @returns {*}
-     */
-    #ownValue() {
-        try {
-            if (this.#isKeybinding) return getEditableBindings(this.#actionKey);
-            const config = game.settings.settings.get(this.lockKey);
-            return game.settings.get(config.namespace, config.key);
-        } catch {
-            return undefined;
-        }
-    }
-
-    /**
      * Put the lock manager's own value into the editor.
      */
     #useOwnValue() {
-        const value = foundry.utils.deepClone(this.#ownValue());
+        const value = this.#target.readPlain();
         if (this.#isKeybinding) {
             this.#bindings = _toBindingRows(value);
             const list = this.element.querySelector(".nsl-kb-list");
             if (list) this.#renderBindingRows(list);
             return;
         }
-        this.#draft = value instanceof foundry.abstract.DataModel ? value.toObject() : value;
+        this.#draft = value;
         this.render();
     }
 
@@ -390,48 +345,7 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
      * @returns {{value?: *, error?: string}}
      */
     #readValue() {
-        if (this.#isKeybinding) return this.#readBindings();
-
-        const element = this.form.elements.namedItem("value");
-        if (element?.dataset?.nslJson) {
-            try {
-                return { value: JSON.parse(element.value) };
-            } catch {
-                return { error: game.i18n.localize("NSL.Manager.InvalidJSON") };
-            }
-        }
-
-        const raw = new foundry.applications.ux.FormDataExtended(this.form).object.value;
-        const config = game.settings.settings.get(this.lockKey);
-        const { field } = _settingField(config);
-        if (!field) return { value: raw };
-        try {
-            const value = field.clean(raw);
-            const failure = field.validate(value);
-            if (failure) return { error: game.i18n.format("NSL.Editor.InvalidValue", { error: failure.asError?.().message ?? String(failure) }) };
-            return { value };
-        } catch (err) {
-            return { error: game.i18n.format("NSL.Editor.InvalidValue", { error: err.message }) };
-        }
-    }
-
-    /**
-     * The recorded bindings, without empty rows and duplicates.
-     * @returns {{value?: object[], error?: string}}
-     */
-    #readBindings() {
-        const { KeyboardManager } = foundry.helpers.interaction;
-        const reserved = game.keybindings.actions.get(this.#actionKey)?.reservedModifiers ?? [];
-        const bindings = [];
-        for (const { key, modifiers = [] } of this.#bindings) {
-            if (!key) continue;
-            if (KeyboardManager.PROTECTED_KEYS.includes(key) || reserved.includes(key)) {
-                return { error: game.i18n.format("NSL.Editor.KeyNotAllowed", { key: formatBinding({ key, modifiers }) }) };
-            }
-            if (bindings.some(b => b.key === key && foundry.utils.equals([...b.modifiers].sort(), [...modifiers].sort()))) continue;
-            bindings.push({ key, modifiers: [...modifiers] });
-        }
-        return { value: bindings };
+        return this.#isKeybinding ? this.#target.clean(this.#bindings) : readValueInput(this.#target, this.form);
     }
 
     /**
@@ -466,11 +380,14 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
             ui.notifications.warn(error);
             return;
         }
-        if (!_sameValue(value, lock.value)) {
-            await setLock(this.lockKey, lock.type, value);
+        if (!plainEquals(value, lock.value)) {
+            if (!await setLockValue(this.lockKey, value)) {
+                ui.notifications.warn(game.i18n.localize("NSL.Editor.LockRemoved"));
+                return this.close();
+            }
             const notifKey = lock.type === "soft" ? "NSL.Notifications.SoftLockValueUpdated"
                 : lock.type === "hard" ? "NSL.Notifications.HardLockValueUpdated" : "NSL.Notifications.PlayerLockValueUpdated";
-            ui.notifications.info(game.i18n.format(notifKey, { names: lockDisplayName(this.lockKey) }));
+            ui.notifications.info(game.i18n.format(notifKey, { names: this.#target.name }));
         }
         return this.close();
     }
@@ -479,37 +396,6 @@ export class LockValueEditor extends foundry.applications.api.ApplicationV2 {
 // ---------------------------------------------------------------------------
 //  Helpers
 // ---------------------------------------------------------------------------
-
-/**
- * The DataField Configure Settings uses to render a setting (see SettingsConfig#_prepareCategoryData).
- * @param {object} config  The setting's registration
- * @returns {{field: foundry.data.fields.DataField|null, folder: boolean, json: boolean}}
- */
-function _settingField(config) {
-    const fields = foundry.data.fields;
-    const type = config.type;
-    if (type instanceof fields.DataField) return { field: type, folder: false, json: false };
-    if (type === Boolean) return { field: new fields.BooleanField({ initial: config.default ?? false }), folder: false, json: false };
-    if (type === Number) {
-        const { min, max, step } = config.range ?? {};
-        return {
-            field: new fields.NumberField({ required: true, choices: config.choices, initial: config.default, min, max, step }),
-            folder: false,
-            json: false
-        };
-    }
-    // Objects, arrays and data models are stored as structured data
-    if (type && type !== String) return { field: null, folder: false, json: true };
-    if (config.filePicker) {
-        const categories = {
-            audio: ["AUDIO"], folder: [], font: ["FONT"], graphics: ["GRAPHICS"], image: ["IMAGE"],
-            imagevideo: ["IMAGE", "VIDEO"], text: ["TEXT"], texture: ["TEXTURE"], video: ["VIDEO"]
-        }[config.filePicker] ?? Object.keys(CONST.FILE_CATEGORIES).filter(c => c !== "HTML");
-        if (categories.length) return { field: new fields.FilePathField({ required: true, blank: true, categories }), folder: false, json: false };
-        return { field: new fields.StringField({ required: true }), folder: true, json: false };
-    }
-    return { field: new fields.StringField({ required: true, choices: config.choices }), folder: false, json: false };
-}
 
 /**
  * Whether an input needs the full width (text areas and multi-line custom inputs).
@@ -527,15 +413,4 @@ function _isStacked(input) {
 function _toBindingRows(value) {
     if (!Array.isArray(value)) return [];
     return value.filter(b => b?.key).map(b => ({ key: b.key, modifiers: [...(b.modifiers ?? [])] }));
-}
-
-/**
- * Compare two values in their stored (JSON) form.
- */
-function _sameValue(a, b) {
-    try {
-        return foundry.utils.equals(JSON.parse(JSON.stringify(a ?? null)), JSON.parse(JSON.stringify(b ?? null)));
-    } catch {
-        return false;
-    }
 }

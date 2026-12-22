@@ -5,8 +5,9 @@
  * live when the lock map is saved, and on load for changes made since this browser last saw the locks.
  */
 
-import { MODULE_ID, KB_PREFIX, getLockMap } from "./lock-store.js";
-import { formatValue } from "./format.js";
+import { MODULE_ID, KB_PREFIX } from "./constants.js";
+import { getLockMap } from "./lock-store.js";
+import { getTarget } from "./lock-targets.js";
 
 /** The lock map as last seen on this client; null until the world is ready. */
 let _lastLockMap = null;
@@ -64,7 +65,7 @@ export function initLockLog() {
 export function formatLogValue(key, value) {
     if (key.startsWith(KB_PREFIX)) {
         try {
-            return formatValue(value, true);
+            return getTarget(key).format(value);
         } catch {
             // Fall through to JSON when the bindings can't be humanized
         }
@@ -103,7 +104,7 @@ function _diffLines(before, after) {
 
 /**
  * Log the differences between the previous and the new lock map. `onChange` handler of the lock map setting.
- * @param {string} [userId]  The user who saved the lock map
+ * @param {string} [userId]  The user who changed the locks
  */
 export function logLockMapChange(userId) {
     if (_lastLockMap === null) return;

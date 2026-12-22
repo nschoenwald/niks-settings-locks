@@ -8,16 +8,14 @@
  * 3. Lock map changes (onChange of the world setting, on every client): re-apply the locks.
  */
 
-import {
-    MODULE_ID, KB_PREFIX,
-    getLockMap, setLockMap, getLock, nextRev, shouldApplySoftLock, markSoftLockApplied,
-    canManageLocks, getEditableBindings, diffLockKeys, LOCKS_CHANGED_HOOK
-} from "./lock-store.js";
-import { lockDisplayName } from "./format.js";
+import { MODULE_ID, KB_PREFIX, KEYBINDINGS_SETTING, LOCKS_CHANGED_HOOK } from "./constants.js";
+import { getLockMap, getLock, changeLocks, canManageLocks, diffLockKeys } from "./lock-store.js";
+import { getTarget, toPlain } from "./lock-targets.js";
+import { shouldApplySuggestion, markSuggestionApplied } from "./suggested-revs.js";
 import { formatLogValue } from "./lock-log.js";
 
-/** Lock keys whose value this module is writing right now; their writes skip the set() wrappers. */
-const _bypassKeys = new Set();
+/** Lock keys being written right now (with the number of writes); their writes skip the set() wrappers. */
+const _bypassKeys = new Map();
 
 /** Lock applications run one after another, so two quick lock changes never interleave their writes. */
 let _applyQueue = Promise.resolve();
@@ -69,33 +67,31 @@ function _queueLockUpdate(type, key, value) {
 }
 
 /**
- * Write queued lock value updates to the lock map in one save.
- * Every client applies the saved lock map, so players get the new value right away (a suggested value as a new
+ * Write queued lock value updates in one save.
+ * Every client applies the saved locks, so players get the new value right away (a suggested value as a new
  * revision, so it reaches players who changed theirs too).
  * @param {Map<string, {type: string, value: *}>} updates
  */
 async function _writeLockUpdates(updates) {
-    const map = getLockMap();
-    const updated = { soft: [], hard: [] };
-    for (const [key, { type, value }] of updates) {
-        // The lock was removed or changed to another type meanwhile: leave it alone
-        if (map[key]?.type !== type) continue;
-        map[key] = { type, value, rev: nextRev(map[key].rev) };
-        updated[type].push(key);
-    }
-    if (!updated.soft.length && !updated.hard.length) return;
+    const set = {};
+    // A lock that was removed or changed to another type meanwhile is left alone
+    for (const [key, { type, value }] of updates) set[key] = { value, expect: type };
 
+    let changed;
     try {
-        await setLockMap(map);
+        changed = await changeLocks({ set });
     } catch (err) {
         // A value locked for everyone binds the lock manager too: put it back when the lock couldn't be updated
-        for (const key of updated.hard) await applyLock(key);
+        for (const [key, { type }] of updates) if (type === "hard") await applyLock(key);
         throw err;
     }
 
-    const names = list => list.map(lockDisplayName).join(", ");
-    if (updated.soft.length) ui.notifications.info(game.i18n.format("NSL.Notifications.SoftLockValueUpdated", { names: names(updated.soft) }));
-    if (updated.hard.length) ui.notifications.info(game.i18n.format("NSL.Notifications.HardLockValueUpdated", { names: names(updated.hard) }));
+    const notify = (type, message) => {
+        const names = changed.filter(key => updates.get(key)?.type === type).map(key => getTarget(key).name);
+        if (names.length) ui.notifications.info(game.i18n.format(message, { names: names.join(", ") }));
+    };
+    notify("soft", "NSL.Notifications.SoftLockValueUpdated");
+    notify("hard", "NSL.Notifications.HardLockValueUpdated");
 }
 
 /**
@@ -126,7 +122,7 @@ export function initEnforcer() {
  * React to a change of the lock map world setting. `onChange` handler, runs on every client including the one
  * that saved the map, whoever saved it (a lock manager, the GM on a Trusted Player's behalf, a macro, another module).
  * Re-applies the locks, then fires LOCKS_CHANGED_HOOK so open windows update in place.
- * @param {string} [userId]  The user who saved the lock map
+ * @param {string} [userId]  The user who changed the locks
  */
 export function onLockMapChanged(userId) {
     if (!game.ready || _knownLockMap === null) return;
@@ -187,7 +183,7 @@ async function _applyLocks({ onLoad = false, notify = true } = {}) {
     const changeLines = [];
 
     for (const [lockKey, lock] of entries) {
-        const previous = _currentValue(lockKey);
+        const previous = getTarget(lockKey).readPlain();
         const result = await _applyLockEntry(lockKey, lock);
         if (result.applied) {
             changedKeys.add(lockKey);
@@ -225,7 +221,7 @@ export function applyLock(lockKey) {
         if (!lock) return false;
         const result = await _applyLockEntry(lockKey, lock);
         if (result.needsReload) _handleReload();
-        return result.applied > 0;
+        return result.applied;
     });
 }
 
@@ -234,30 +230,36 @@ export function applyLock(lockKey) {
 // ---------------------------------------------------------------------------
 
 /**
- * This client's current value for a lock key, for the console log.
- * @param {string} lockKey  "namespace.key" or "kb:namespace.action"
- * @returns {*} The value, or undefined if it can't be read
- */
-function _currentValue(lockKey) {
-    try {
-        if (lockKey.startsWith(KB_PREFIX)) return getEditableBindings(lockKey.slice(KB_PREFIX.length));
-        const config = game.settings.settings.get(lockKey);
-        if (!config || (config.scope !== "client" && config.scope !== "user")) return undefined;
-        return game.settings.get(config.namespace, config.key);
-    } catch {
-        return undefined;
-    }
-}
-
-/**
- * Apply one lock entry, dispatching to the setting or keybinding handler.
- * @returns {Promise<{applied: number, needsReload: boolean}>}
+ * Apply one lock to this client.
+ * "Locked for everyone" binds every user. The other types only bind players: managers keep personal values.
+ * @param {string} lockKey
+ * @param {{type: string, value: *, rev: number}} lock
+ * @returns {Promise<{applied: boolean, needsReload: boolean}>}
  */
 async function _applyLockEntry(lockKey, lock) {
-    if (lockKey.startsWith(KB_PREFIX)) {
-        return { applied: await _applyKeybindingLock(lockKey, lock), needsReload: false };
+    const { type, value, rev } = lock;
+    const unchanged = { applied: false, needsReload: false };
+    const target = getTarget(lockKey);
+    if (!target.lockable || !target.writable) return unchanged;
+    if (type !== "hard" && canManageLocks()) return unchanged;
+    if (!target.isUsable(value)) {
+        console.warn(`${MODULE_ID} | The lock on ${lockKey} has no usable value and is ignored. Set its value again in the Lock Manager.`);
+        return unchanged;
     }
-    return _applySettingLock(lockKey, lock);
+
+    try {
+        if (type === "soft" && !await shouldApplySuggestion(target, rev)) return unchanged;
+        const applied = !target.equals(target.read(), value);
+        if (applied) await _withBypass(lockKey, () => target.write(value));
+        if (type === "soft") {
+            await markSuggestionApplied(target, rev)
+                .catch(err => console.warn(`${MODULE_ID} | Failed to remember the suggested value of ${lockKey}:`, err));
+        }
+        return { applied, needsReload: applied && target.requiresReload };
+    } catch (err) {
+        console.warn(`${MODULE_ID} | Failed to apply the ${type} lock on ${lockKey}:`, err);
+        return unchanged;
+    }
 }
 
 /**
@@ -329,191 +331,70 @@ function _handleReload({ force = false } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-//  Setting Lock Application
-// ---------------------------------------------------------------------------
-
-async function _applySettingLock(settingKey, lock) {
-    const { type, value, rev } = lock;
-    const [namespace, ...keyParts] = settingKey.split(".");
-    const key = keyParts.join(".");
-
-    const config = game.settings.settings.get(settingKey);
-    if (!config) return { applied: 0, needsReload: false };
-    if (config.scope !== "client" && config.scope !== "user") return { applied: 0, needsReload: false };
-
-    const isPlayerLock = type === "player";
-    const isHardLock = type === "hard";
-
-    if (isHardLock || isPlayerLock) {
-        // Player locks are only enforced on non-managers; managers keep personal settings
-        if (isPlayerLock && canManageLocks()) {
-            return { applied: 0, needsReload: false };
-        }
-
-        try {
-            const current = game.settings.get(namespace, key);
-            if (!_settingValuesEqual(settingKey, current, value)) {
-                await _withBypass(settingKey, () => game.settings.set(namespace, key, value));
-                return { applied: 1, needsReload: !!config.requiresReload };
-            }
-        } catch (err) {
-            console.warn(`${MODULE_ID} | Failed to enforce ${type} lock on ${settingKey}:`, err);
-        }
-    } else if (type === "soft") {
-        // Soft locks are recommended defaults for player clients — managers keep personal values
-        if (canManageLocks()) {
-            return { applied: 0, needsReload: false };
-        }
-
-        if (shouldApplySoftLock(settingKey, rev)) {
-            try {
-                const current = game.settings.get(namespace, key);
-                if (!_settingValuesEqual(settingKey, current, value)) {
-                    await _withBypass(settingKey, () => game.settings.set(namespace, key, value));
-                    markSoftLockApplied(settingKey, rev);
-                    return { applied: 1, needsReload: !!config.requiresReload };
-                }
-                markSoftLockApplied(settingKey, rev);
-            } catch (err) {
-                console.warn(`${MODULE_ID} | Failed to enforce soft lock on ${settingKey}:`, err);
-            }
-        }
-    }
-
-    return { applied: 0, needsReload: false };
-}
-
-// ---------------------------------------------------------------------------
-//  Keybinding Lock Application
-// ---------------------------------------------------------------------------
-
-async function _applyKeybindingLock(lockKey, lock) {
-    const { type, value, rev } = lock;
-    const actionKey = lockKey.slice(KB_PREFIX.length); // remove "kb:" prefix
-    const [namespace, ...actionParts] = actionKey.split(".");
-    const action = actionParts.join(".");
-
-    // Verify the keybinding action exists
-    const actionConfig = game.keybindings.actions.get(actionKey);
-    if (!actionConfig) return 0;
-
-    const isPlayerLock = type === "player";
-    const isHardLock = type === "hard";
-
-    if (isHardLock || isPlayerLock) {
-        // Player locks are only enforced on non-managers
-        if (isPlayerLock && canManageLocks()) {
-            return 0;
-        }
-
-        try {
-            const current = getEditableBindings(actionKey);
-            if (!_valuesEqual(current, value)) {
-                await _withBypass(lockKey, () => game.keybindings.set(namespace, action, value));
-                return 1;
-            }
-        } catch (err) {
-            console.warn(`${MODULE_ID} | Failed to enforce ${type} lock on keybinding ${actionKey}:`, err);
-        }
-    } else if (type === "soft") {
-        // Soft locks are recommended defaults for player clients — managers keep personal values
-        if (canManageLocks()) {
-            return 0;
-        }
-
-        if (shouldApplySoftLock(lockKey, rev)) {
-            try {
-                const current = getEditableBindings(actionKey);
-                if (!_valuesEqual(current, value)) {
-                    await _withBypass(lockKey, () => game.keybindings.set(namespace, action, value));
-                    markSoftLockApplied(lockKey, rev);
-                    return 1;
-                }
-                markSoftLockApplied(lockKey, rev);
-            } catch (err) {
-                console.warn(`${MODULE_ID} | Failed to enforce soft lock on keybinding ${actionKey}:`, err);
-            }
-        }
-    }
-
-    return 0;
-}
-
-// ---------------------------------------------------------------------------
 //  Internals — Wrappers
 // ---------------------------------------------------------------------------
 
 /**
- * Write a locked value without going through the set() wrappers' checks.
+ * Write a value without going through the set() wrappers' checks.
  * Only this key is let through, so other writes made meanwhile are still checked.
  * @param {string} lockKey  "namespace.key" or "kb:namespace.action"
  * @param {() => Promise<*>} write
  */
 async function _withBypass(lockKey, write) {
-    _bypassKeys.add(lockKey);
+    _bypassKeys.set(lockKey, (_bypassKeys.get(lockKey) ?? 0) + 1);
     try {
         return await write();
     } finally {
-        _bypassKeys.delete(lockKey);
+        const left = _bypassKeys.get(lockKey) - 1;
+        if (left) _bypassKeys.set(lockKey, left);
+        else _bypassKeys.delete(lockKey);
     }
 }
 
 /**
- * Whether a setting can be locked: only client and user settings. World settings must never be enforced from
- * non-GM clients (that causes permission errors).
- * @param {string} settingKey
+ * Write a new value of a setting or keybinding, as far as its lock allows it.
+ * The lock is read on every call rather than cached, so settings that a module registers late are protected too.
+ * @param {string} lockKey
+ * @param {*} value                          The new value; undefined resets to the default
+ * @param {(value: *) => Promise<*>} write   Calls the original set()
  */
-function _isLockableSetting(settingKey) {
-    const scope = game.settings.settings.get(settingKey)?.scope;
-    return scope === "client" || scope === "user";
-}
+async function _guardedWrite(lockKey, value, write) {
+    if (_bypassKeys.has(lockKey)) return write(value);
+    const lock = getLock(lockKey);
+    if (!lock) return write(value);
+    const target = getTarget(lockKey);
+    if (!target.lockable) return write(value);
 
-/**
- * Show the "this is locked" warning for a blocked change.
- * @param {object} lock
- * @param {string} name  The setting's or action's display name
- */
-function _warnBlocked(lock, name) {
+    if (canManageLocks()) {
+        // Player locks: the manager's value is personal, nothing to do.
+        // Suggested values and values locked for everyone follow the manager's change (see _queueLockUpdate).
+        if (lock.type === "player") return write(value);
+        const previous = target.readPlain();
+        const result = await write(value);
+        // Compare what was stored: `value` can be undefined (reset) or in another form.
+        // Saving Configure Settings sets every setting in the form, changed or not: only actual changes count
+        const current = target.readPlain();
+        if (!target.equals(current, lock.value) && !target.equals(current, previous)) _queueLockUpdate(lock.type, lockKey, current);
+        return result;
+    }
+
+    if (lock.type === "soft" || !target.isUsable(lock.value)) return write(value);
+    if (target.equals(value === undefined ? target.defaultValue : value, lock.value)) return write(value);
+
     const notifKey = lock.type === "player" ? "NSL.Notifications.PlayerLockBlocked" : "NSL.Notifications.HardLockBlocked";
-    ui.notifications.warn(game.i18n.format(notifKey, { name }));
+    ui.notifications.warn(game.i18n.format(notifKey, { name: target.name }));
+    return write(lock.value);
 }
 
 /**
  * Wrap ClientSettings.prototype.set to block locked setting changes.
- * The lock map is read on every call rather than cached, so settings that a module registers late are protected too.
  */
 function _wrapSettingsSet() {
     libWrapper.register(MODULE_ID, "foundry.helpers.ClientSettings.prototype.set", async function (wrapped, namespace, key, value, ...rest) {
         const settingKey = `${namespace}.${key}`;
-        if (_bypassKeys.has(settingKey)) return wrapped(namespace, key, value, ...rest);
-
-        const lock = getLock(settingKey);
-        if (!lock || !_isLockableSetting(settingKey)) return wrapped(namespace, key, value, ...rest);
-
-        if (canManageLocks()) {
-            // Player locks: the GM's value is personal, nothing to do.
-            // Suggested values and values locked for everyone follow the GM's change (see _queueLockUpdate).
-            if (lock.type !== "hard" && lock.type !== "soft") return wrapped(namespace, key, value, ...rest);
-            let previous;
-            try {
-                previous = game.settings.get(namespace, key);
-            } catch {
-                previous = undefined;
-            }
-            const result = await wrapped(namespace, key, value, ...rest);
-            // Saving Configure Settings sets every setting in the form, changed or not: only actual changes count
-            if (!_settingValuesEqual(settingKey, value, lock.value) && !_settingValuesEqual(settingKey, value, previous)) {
-                _queueLockUpdate(lock.type, settingKey, value);
-            }
-            return result;
-        }
-
-        if (lock.type !== "hard" && lock.type !== "player") return wrapped(namespace, key, value, ...rest);
-        if (_settingValuesEqual(settingKey, value, lock.value)) return wrapped(namespace, key, value, ...rest);
-
-        const config = game.settings.settings.get(settingKey);
-        _warnBlocked(lock, config?.name ? game.i18n.localize(config.name) : settingKey);
-        return wrapped(namespace, key, lock.value, ...rest);
+        // "Reset Defaults" in Configure Controls writes the stored keybindings directly instead of each keybinding
+        if (settingKey === KEYBINDINGS_SETTING && !_bypassKeys.has(settingKey)) value = _keepLockedKeybindings(value);
+        return _guardedWrite(settingKey, value, v => wrapped(namespace, key, v, ...rest));
     }, "WRAPPER");
 }
 
@@ -522,36 +403,27 @@ function _wrapSettingsSet() {
  */
 function _wrapKeybindingsSet() {
     libWrapper.register(MODULE_ID, "foundry.helpers.interaction.ClientKeybindings.prototype.set", async function (wrapped, namespace, action, bindings, ...rest) {
-        const actionKey = `${namespace}.${action}`;
-        const lockKey = `${KB_PREFIX}${actionKey}`;
-        if (_bypassKeys.has(lockKey)) return wrapped(namespace, action, bindings, ...rest);
-
-        const lock = getLock(lockKey);
-        if (!lock) return wrapped(namespace, action, bindings, ...rest);
-
-        if (canManageLocks()) {
-            // Player locks: the GM's bindings are personal, nothing to do
-            if (lock.type !== "hard" && lock.type !== "soft") return wrapped(namespace, action, bindings, ...rest);
-            let previous;
-            try {
-                previous = getEditableBindings(actionKey);
-            } catch {
-                previous = undefined;
-            }
-            const result = await wrapped(namespace, action, bindings, ...rest);
-            if (!_valuesEqual(bindings, lock.value) && !_valuesEqual(bindings, previous)) {
-                _queueLockUpdate(lock.type, lockKey, bindings);
-            }
-            return result;
-        }
-
-        if (lock.type !== "hard" && lock.type !== "player") return wrapped(namespace, action, bindings, ...rest);
-        if (_valuesEqual(bindings, lock.value)) return wrapped(namespace, action, bindings, ...rest);
-
-        const actionConfig = game.keybindings.actions.get(actionKey);
-        _warnBlocked(lock, actionConfig?.name ? game.i18n.localize(actionConfig.name) : actionKey);
-        return wrapped(namespace, action, lock.value, ...rest);
+        // The original stores the keybinding in KEYBINDINGS_SETTING; the lock was already checked here
+        return _guardedWrite(`${KB_PREFIX}${namespace}.${action}`, bindings,
+            b => _withBypass(KEYBINDINGS_SETTING, () => wrapped(namespace, action, b, ...rest)));
     }, "WRAPPER");
+}
+
+/**
+ * Put the bindings that are locked for this user into a value for all stored keybindings.
+ * @param {object} [stored]  Stored bindings by action; undefined resets all to their defaults
+ * @returns {object}
+ */
+function _keepLockedKeybindings(stored) {
+    if (stored !== undefined && foundry.utils.getType(stored) !== "Object") return stored;
+    const isManager = canManageLocks();
+    const result = { ...stored };
+    for (const [lockKey, lock] of Object.entries(getLockMap())) {
+        if (!lockKey.startsWith(KB_PREFIX) || lock.type === "soft" || (isManager && lock.type === "player")) continue;
+        const target = getTarget(lockKey);
+        if (target.lockable && target.writable && target.isUsable(lock.value)) result[target.key] = toPlain(lock.value);
+    }
+    return result;
 }
 
 /**
@@ -581,48 +453,5 @@ function _rerenderControlsConfigs() {
     const ControlsConfig = foundry.applications.sidebar.apps.ControlsConfig;
     for (const app of foundry.applications.instances.values()) {
         if (app instanceof ControlsConfig && app.rendered) app.render();
-    }
-}
-
-// ---------------------------------------------------------------------------
-//  Deep Equality
-// ---------------------------------------------------------------------------
-
-/**
- * Deep equality check for setting/keybinding values.
- * Locked values are stored as JSON, while game.settings.get() can return class instances
- * (DataModels, Sets…), so both sides are compared in their JSON form.
- */
-function _valuesEqual(a, b) {
-    if (a === b) return true;
-    if (a == null || b == null) return false;
-    try {
-        return foundry.utils.equals(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
-    } catch {
-        return false;
-    }
-}
-
-/**
- * Compare two values of a setting as the setting would store them: both are read back through the
- * setting's type, as game.settings.get() does. A locked value saved as "1" for a Number setting
- * therefore equals the 1 that game.settings.get() returns.
- * @param {string} settingKey
- */
-function _settingValuesEqual(settingKey, a, b) {
-    return _valuesEqual(_asSettingValue(settingKey, a), _asSettingValue(settingKey, b));
-}
-
-/**
- * The value game.settings.get() would return after the setting was set to `value`.
- * @param {string} settingKey
- * @param {*} value
- */
-function _asSettingValue(settingKey, value) {
-    if (value === undefined) return value;
-    try {
-        return new foundry.documents.Setting({ key: settingKey, value: JSON.stringify(value) }).value;
-    } catch {
-        return value;
     }
 }

@@ -551,7 +551,7 @@
 }
 
 /* Checkbox */
-.nsl-value-checkbox {
+input[type="checkbox"].nsl-value-input {
     width: auto;
     padding: 0;
     cursor: pointer;
@@ -563,36 +563,26 @@ select.nsl-value-input {
     cursor: pointer;
 }
 
-/* Color input */
-.nsl-value-color {
-    width: 36px;
-    height: 26px;
-    padding: 1px 2px;
-    cursor: pointer;
-    border-radius: 4px;
-}
-
-/* Range wrapper */
-.nsl-range-wrapper {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-}
-
-.nsl-value-range {
+/* Foundry's own input elements (range, color, file, multi-select) bring their own look */
+.nsl-value-input:not(input, select, textarea) {
     flex: 1;
+    min-width: 0;
     padding: 0;
     border: none;
     background: none;
 }
 
-.nsl-range-value {
-    min-width: 28px;
-    text-align: right;
-    font-family: var(--font-mono, monospace);
-    font-size: 11px;
-    color: var(--nsl-text-secondary);
+.nsl-value-input:not(input, select, textarea) :is(input[type="text"], input[type="number"], select) {
+    border: 1px solid var(--nsl-input-border);
+    background: var(--nsl-input-bg);
+    color: var(--nsl-text-primary);
+    font-size: 12px;
+}
+
+/* Your own value of an unlocked setting */
+.nsl-value-text {
+    font-size: 12px;
+    overflow-wrap: anywhere;
 }
 
 /* Read-only state for unlocked settings */
@@ -944,8 +934,7 @@ select.nsl-value-input {
     margin: 0;
 }
 
-.nsl-value-editor .nsl-value-editor-json {
-    font-family: var(--font-mono, monospace);
+.nsl-value-editor .nsl-value-json {
     min-height: 6lh;
 }
 

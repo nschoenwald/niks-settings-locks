@@ -40,6 +40,7 @@
       "SoftLocksReenforcedMany": "{count} vorgeschlagene Werte erneut gesendet. Verbundene Spieler erhalten sie jetzt, andere bei der nächsten Anmeldung.",
       "NoSoftLocks": "Es gibt keine vorgeschlagenen Werte zum erneuten Senden.",
       "NoActiveGM": "Zum Speichern von Sperränderungen muss eine SL angemeldet sein.",
+      "SaveFailed": "Die Sperränderung konnte nicht gespeichert werden: {error}",
       "SoftLockValueUpdated": "Vorgeschlagener Wert für Spieler aktualisiert: {names}.",
       "HardLockValueUpdated": "Für alle gesperrter Wert aktualisiert: {names}.",
       "PlayerLockValueUpdated": "Für Spieler gesperrter Wert aktualisiert: {names}."

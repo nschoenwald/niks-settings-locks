@@ -6,9 +6,11 @@
  */
 
 import {
-    MODULE_ID, SETTING_LOCK_MAP, SETTING_MIN_ROLE, SETTING_ALLOW_SETTINGS_MODIFY, LOCK_TYPES, KB_PREFIX,
-    LOCKS_CHANGED_HOOK, canManageLocks, canUserManageLocks, registerLockMapQuery, getLock, getLockMap
-} from "./lock-store.js";
+    MODULE_ID, SETTING_LOCK_MAP, SETTING_MIN_ROLE, SETTING_ALLOW_SETTINGS_MODIFY, SETTING_SUGGESTED_REVS,
+    LOCK_TYPES, KB_PREFIX, LOCKS_CHANGED_HOOK
+} from "./constants.js";
+import { canManageLocks, canUserManageLocks, registerLockQuery, getChangeAuthor, getLock, getLockMap } from "./lock-store.js";
+import { getTarget } from "./lock-targets.js";
 import { initEnforcer, applyLocks, onLockMapChanged } from "./enforcer.js";
 import { initSettingsUI } from "./settings-ui.js";
 import { initControlsUI } from "./controls-ui.js";
@@ -25,7 +27,7 @@ import { initLockLog, logLockMapChange } from "./lock-log.js";
 Hooks.once("init", () => {
 
     // Register the world setting that stores all lock data.
-    // Only users with world-setting permission can write it; other lock managers go through the GM query below.
+    // Only users with world-setting permission can write it; other lock managers go through the query below.
     game.settings.register(MODULE_ID, SETTING_LOCK_MAP, {
         name: "Lock Map",
         hint: "Internal storage for all settings locks. Do not modify manually.",
@@ -35,10 +37,20 @@ Hooks.once("init", () => {
         default: {},
         restricted: true,
         // Runs on every client when the lock map is saved, whoever saved it: log what changed and apply the locks
-        onChange: (_value, _options, userId) => {
-            logLockMapChange(userId);
-            onLockMapChanged(userId);
+        onChange: (_value, options, userId) => {
+            const author = getChangeAuthor(options, userId);
+            logLockMapChange(author);
+            onLockMapChanged(author);
         }
+    });
+
+    // Which suggested values of user settings already reached this user (see suggested-revs.js)
+    game.settings.register(MODULE_ID, SETTING_SUGGESTED_REVS, {
+        name: "Applied Suggested Values",
+        scope: "user",
+        config: false,
+        type: Object,
+        default: {}
     });
 
     // Register the minimum role setting
@@ -70,8 +82,8 @@ Hooks.once("init", () => {
         requiresReload: true
     });
 
-    // Lets lock managers without world-setting permission (e.g. Trusted Players) save locks via the active GM
-    registerLockMapQuery();
+    // Lock changes of all lock managers are saved by one client, one after another
+    registerLockQuery();
 
     // Register a menu button to open the Lock Manager.
     // Restricted menus are hidden from users without world-setting permission; "ready" lifts this for lock managers.
@@ -105,6 +117,7 @@ Hooks.once("init", () => {
         changeLockType: async (lockKey, type) => {
             if (!canManageLocks()) throw new Error(`${MODULE_ID} | You are not allowed to manage settings locks.`);
             if (type !== null && !LOCK_TYPES.includes(type)) throw new Error(`${MODULE_ID} | Invalid lock type: ${type}`);
+            if (type !== null && !getTarget(lockKey).lockable) throw new Error(`${MODULE_ID} | This can't be locked: ${lockKey}`);
             return changeLockType(lockKey, type);
         }
     });

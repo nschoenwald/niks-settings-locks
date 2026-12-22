@@ -2,6 +2,24 @@
 
 All notable changes to Nik's Settings Locks are documented in this file.
 
+## [14.9.0] — 2026-12-22
+### Fixed
+- **Reset Defaults in Configure Controls** — It no longer resets locked keybindings.
+- **Suggested values** — Settings that Foundry saves with the user no longer get the suggested value again on every new browser or device.
+- **Locking an unsaved value** — Locking an item in Configure Settings now locks the value you see there, even before you save.
+- **Lock Manager** — Dropdowns of some settings stored a wrong value, emptying a number field locked it to 0, and colors with transparency turned black. Values that don't fit a setting are now refused with a message.
+- **More settings can be locked** — Settings with tags or several choices can now be locked.
+- **Changes at the same moment** — When two people change locks at once, both changes are kept. If a change can't be saved, you now get a message.
+- **Keyboard focus** — The Lock Manager keeps your place when a row updates.
+
+### Changed
+- **Lock Manager** — Locked settings use the same inputs as Configure Settings. Unlocked settings show your own value as text; lock one to set a value for players.
+- **Foundry 14.371** — This is now the minimum version.
+
+### Please check
+- **Wrong or empty locked values** — If a dropdown or a setting with several choices was locked in the Lock Manager with an earlier version, open it there once and set its value again. Until then, locks without a valid value do nothing.
+- **All keybindings at once** — A lock on Foundry's hidden "keybindings" setting (all controls together) no longer works and is listed as orphaned. Lock the single controls instead.
+
 ## [14.8.2] — 2026-12-06
 ### Changed
 - **French translation**: 5 more strings reviewed by Kameleau. One text whose English changed recently shows in English until its updated French has been reviewed.

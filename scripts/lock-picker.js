@@ -1,32 +1,14 @@
 /**
  * Nik's Settings Locks — Lock Picker
  *
- * Shared lock-state definitions, lock icon rendering, and the click menu
- * GMs use to choose a lock type in Configure Settings, Configure Controls
+ * Lock icon rendering, and the click menu GMs use to choose a lock type in Configure Settings, Configure Controls
  * and the Lock Manager.
  */
 
-import { KB_PREFIX, getLock, setLock, removeLock, getEditableBindings } from "./lock-store.js";
+import { getLock, setLock, removeLocks } from "./lock-store.js";
+import { getTarget } from "./lock-targets.js";
+import { LOCK_STATES, getLockState } from "./lock-states.js";
 import { canEditLockValue, openLockValueEditor } from "./lock-value-editor.js";
-
-/**
- * The lock states in menu order. `type` is the stored lock type (null = unlocked).
- * CSS classes (`nsl-unlocked`, `nsl-soft`, …) keep the internal type names.
- */
-export const LOCK_STATES = [
-    { type: null, cssClass: "nsl-unlocked", icon: "fa-solid fa-lock-open", label: "NSL.LockType.None", hint: "NSL.LockHint.None" },
-    { type: "hard", cssClass: "nsl-hard", icon: "fa-solid fa-lock", label: "NSL.LockType.Hard", hint: "NSL.LockHint.Hard" },
-    { type: "player", cssClass: "nsl-player", icon: "fa-solid fa-user-lock", label: "NSL.LockType.Player", hint: "NSL.LockHint.Player" },
-    { type: "soft", cssClass: "nsl-soft", icon: "fa-solid fa-thumbtack", label: "NSL.LockType.Soft", hint: "NSL.LockHint.Soft" }
-];
-
-/**
- * @param {string|null|undefined} type
- * @returns {typeof LOCK_STATES[number]}
- */
-export function getLockState(type) {
-    return LOCK_STATES.find(s => s.type === (type ?? null)) ?? LOCK_STATES[0];
-}
 
 // ---------------------------------------------------------------------------
 //  Lock Icon
@@ -104,37 +86,26 @@ export function updateLockIcon(icon, lock, isManager) {
 // ---------------------------------------------------------------------------
 
 /**
- * Read this client's current value for a setting or keybinding.
- * @param {string} lockKey
- */
-export function getCurrentValue(lockKey) {
-    if (lockKey.startsWith(KB_PREFIX)) {
-        try {
-            return getEditableBindings(lockKey.slice(KB_PREFIX.length));
-        } catch {
-            return [];
-        }
-    }
-    const [namespace, ...keyParts] = lockKey.split(".");
-    return game.settings.get(namespace, keyParts.join("."));
-}
-
-/**
  * Change an item's lock type.
- * Locking an unlocked item uses your current value; switching between lock types keeps the locked value.
- * Every client applies the saved lock map (see onLockMapChanged), so switching to "Locked for everyone" also
- * applies the locked value to this client.
+ * Locking an unlocked item uses your current value unless another one is given; switching between lock types keeps
+ * the locked value. Every client applies the saved locks (see onLockMapChanged), so switching to "Locked for
+ * everyone" also applies the locked value to this client.
  * @param {string} lockKey
  * @param {string|null} newType  "soft" | "player" | "hard", or null to unlock
+ * @param {*} [value]            The value for a new lock, instead of your current one
  * @returns {Promise<boolean>} Whether the lock changed
  */
-export async function changeLockType(lockKey, newType) {
+export async function changeLockType(lockKey, newType, value) {
     const lock = getLock(lockKey);
     if ((lock?.type ?? null) === newType) return false;
-
-    if (!newType) await removeLock(lockKey);
-    else await setLock(lockKey, newType, lock ? lock.value : getCurrentValue(lockKey));
-    return true;
+    if (!newType) {
+        await removeLocks([lockKey]);
+        return true;
+    }
+    // Without a value, setLock() keeps the one of the existing lock
+    if (lock) value = undefined;
+    else if (value === undefined) value = getTarget(lockKey).read();
+    return setLock(lockKey, newType, value);
 }
 
 // ---------------------------------------------------------------------------
